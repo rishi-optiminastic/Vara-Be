@@ -14,10 +14,7 @@ use crate::{
     state::AppState,
 };
 
-pub async fn list(
-    State(state): State<AppState>,
-    ctx: PublisherCtx,
-) -> AppResult<Json<Value>> {
+pub async fn list(State(state): State<AppState>, ctx: PublisherCtx) -> AppResult<Json<Value>> {
     let placements = sqlx::query_as::<_, Placement>(
         r#"SELECT * FROM placement WHERE "publisherId" = $1 ORDER BY "createdAt" DESC"#,
     )

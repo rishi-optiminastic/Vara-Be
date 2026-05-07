@@ -15,5 +15,9 @@ pub fn require<T>(opt: Option<T>, msg: &str) -> Result<T, AppError> {
 }
 
 pub fn ensure(cond: bool, msg: &str) -> Result<(), AppError> {
-    if cond { Ok(()) } else { Err(AppError::Validation(msg.to_string())) }
+    if cond {
+        Ok(())
+    } else {
+        Err(AppError::Validation(msg.to_string()))
+    }
 }

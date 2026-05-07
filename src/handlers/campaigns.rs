@@ -20,10 +20,7 @@ use crate::{
     state::AppState,
 };
 
-pub async fn list(
-    State(state): State<AppState>,
-    ctx: AdvertiserCtx,
-) -> AppResult<Json<Value>> {
+pub async fn list(State(state): State<AppState>, ctx: AdvertiserCtx) -> AppResult<Json<Value>> {
     let campaigns = sqlx::query_as::<_, Campaign>(
         r#"SELECT * FROM campaign WHERE "advertiserId" = $1 ORDER BY "createdAt" DESC"#,
     )
@@ -41,19 +38,14 @@ pub async fn list(
         .bind(&ids)
         .fetch_all(&state.db)
         .await?;
-        rows.into_iter()
-            .map(|r| (r.get::<String, _>("id"), r.get::<i64, _>("c")))
-            .collect()
+        rows.into_iter().map(|r| (r.get::<String, _>("id"), r.get::<i64, _>("c"))).collect()
     };
 
     let payload: Vec<Value> = campaigns
         .into_iter()
         .map(|c| {
-            let creative_count = counts
-                .iter()
-                .find(|(id, _)| id == &c.id)
-                .map(|(_, n)| *n)
-                .unwrap_or(0);
+            let creative_count =
+                counts.iter().find(|(id, _)| id == &c.id).map(|(_, n)| *n).unwrap_or(0);
             let mut v = serde_json::to_value(&c).unwrap_or(Value::Null);
             if let Some(obj) = v.as_object_mut() {
                 obj.insert("_count".into(), json!({ "creatives": creative_count }));
@@ -139,14 +131,12 @@ pub async fn create(
 }
 
 async fn load_owned(state: &AppState, id: &str, advertiser_id: &str) -> AppResult<Campaign> {
-    sqlx::query_as::<_, Campaign>(
-        r#"SELECT * FROM campaign WHERE id = $1 AND "advertiserId" = $2"#,
-    )
-    .bind(id)
-    .bind(advertiser_id)
-    .fetch_optional(&state.db)
-    .await?
-    .ok_or(AppError::NotFound)
+    sqlx::query_as::<_, Campaign>(r#"SELECT * FROM campaign WHERE id = $1 AND "advertiserId" = $2"#)
+        .bind(id)
+        .bind(advertiser_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)
 }
 
 pub async fn get(
@@ -155,12 +145,11 @@ pub async fn get(
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
     let campaign = load_owned(&state, &id, &ctx.advertiser.id).await?;
-    let targeting = sqlx::query_as::<_, Targeting>(
-        r#"SELECT * FROM targeting WHERE "campaignId" = $1"#,
-    )
-    .bind(&id)
-    .fetch_optional(&state.db)
-    .await?;
+    let targeting =
+        sqlx::query_as::<_, Targeting>(r#"SELECT * FROM targeting WHERE "campaignId" = $1"#)
+            .bind(&id)
+            .fetch_optional(&state.db)
+            .await?;
     let creatives = sqlx::query_as::<_, Creative>(
         r#"SELECT * FROM creative WHERE "campaignId" = $1 ORDER BY "createdAt" DESC"#,
     )
@@ -246,10 +235,7 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
     load_owned(&state, &id, &ctx.advertiser.id).await?;
-    sqlx::query("DELETE FROM campaign WHERE id = $1")
-        .bind(&id)
-        .execute(&state.db)
-        .await?;
+    sqlx::query("DELETE FROM campaign WHERE id = $1").bind(&id).execute(&state.db).await?;
     Ok(Json(json!({ "ok": true })))
 }
 

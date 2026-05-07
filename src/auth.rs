@@ -1,8 +1,4 @@
-use axum::{
-    async_trait,
-    extract::FromRequestParts,
-    http::request::Parts,
-};
+use axum::{async_trait, extract::FromRequestParts, http::request::Parts};
 use axum_extra::extract::CookieJar;
 use chrono::{NaiveDateTime, Utc};
 use serde::Serialize;
@@ -47,11 +43,8 @@ struct SessionRow {
 }
 
 pub async fn load_session(state: &AppState, jar: &CookieJar) -> Option<SessionCtx> {
-    let raw = jar
-        .get(SESSION_COOKIE_NAME)
-        .or_else(|| jar.get(FALLBACK_COOKIE_NAME))?
-        .value()
-        .to_string();
+    let raw =
+        jar.get(SESSION_COOKIE_NAME).or_else(|| jar.get(FALLBACK_COOKIE_NAME))?.value().to_string();
     let token = extract_token(&raw).to_string();
     let result = sqlx::query_as::<_, SessionRow>(
         r#"SELECT s.id, s."expiresAt", s."userId", u.email, u.name

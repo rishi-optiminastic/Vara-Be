@@ -20,13 +20,12 @@ pub async fn create(
     Json(input): Json<CreateCreativeInput>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     input.validate()?;
-    let owns: Option<String> = sqlx::query_scalar(
-        r#"SELECT id FROM campaign WHERE id = $1 AND "advertiserId" = $2"#,
-    )
-    .bind(&input.campaign_id)
-    .bind(&ctx.advertiser.id)
-    .fetch_optional(&state.db)
-    .await?;
+    let owns: Option<String> =
+        sqlx::query_scalar(r#"SELECT id FROM campaign WHERE id = $1 AND "advertiserId" = $2"#)
+            .bind(&input.campaign_id)
+            .bind(&ctx.advertiser.id)
+            .fetch_optional(&state.db)
+            .await?;
     if owns.is_none() {
         return Err(AppError::NotFound);
     }
@@ -66,9 +65,6 @@ pub async fn delete(
     if owned.is_none() {
         return Err(AppError::NotFound);
     }
-    sqlx::query("DELETE FROM creative WHERE id = $1")
-        .bind(&id)
-        .execute(&state.db)
-        .await?;
+    sqlx::query("DELETE FROM creative WHERE id = $1").bind(&id).execute(&state.db).await?;
     Ok(Json(json!({ "ok": true })))
 }

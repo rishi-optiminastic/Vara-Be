@@ -1,11 +1,7 @@
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::{
-    auth::SessionCtx,
-    dto::onboarding::SspOnboardingInput,
-    error::AppResult,
-};
+use crate::{auth::SessionCtx, dto::onboarding::SspOnboardingInput, error::AppResult};
 
 pub async fn submit(
     _session: SessionCtx,

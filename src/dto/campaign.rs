@@ -17,10 +17,18 @@ pub struct AdDraft {
     pub wallet_connect_cta: bool,
 }
 
-fn default_status() -> CampaignStatus { CampaignStatus::Draft }
-fn default_pricing() -> PricingModel { PricingModel::Cpm }
-fn default_bid() -> BidStrategy { BidStrategy::Manual }
-fn default_pacing() -> Pacing { Pacing::Standard }
+fn default_status() -> CampaignStatus {
+    CampaignStatus::Draft
+}
+fn default_pricing() -> PricingModel {
+    PricingModel::Cpm
+}
+fn default_bid() -> BidStrategy {
+    BidStrategy::Manual
+}
+fn default_pacing() -> Pacing {
+    Pacing::Standard
+}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateCampaignWizardInput {
@@ -79,23 +87,42 @@ impl CreateCampaignWizardInput {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateCampaignInput {
-    #[serde(default)] pub name: Option<String>,
-    #[serde(default)] pub description: Option<String>,
-    #[serde(default)] pub vertical: Option<Vertical>,
-    #[serde(default)] pub objective: Option<Objective>,
-    #[serde(default)] pub status: Option<CampaignStatus>,
-    #[serde(default, rename = "pricingModel")] pub pricing_model: Option<PricingModel>,
-    #[serde(default, rename = "bidStrategy")] pub bid_strategy: Option<BidStrategy>,
-    #[serde(default)] pub pacing: Option<Pacing>,
-    #[serde(default, rename = "budgetUsd")] pub budget_usd: Option<f64>,
-    #[serde(default, rename = "dailyCapUsd")] pub daily_cap_usd: Option<f64>,
-    #[serde(default, rename = "bidUsd")] pub bid_usd: Option<f64>,
-    #[serde(default, rename = "frequencyCapPerWallet")] pub frequency_cap_per_wallet: Option<i32>,
-    #[serde(default, rename = "frequencyCapHours")] pub frequency_cap_hours: Option<i32>,
-    #[serde(default, rename = "startDate")] pub start_date: Option<DateTime<Utc>>,
-    #[serde(default, rename = "endDate")] pub end_date: Option<DateTime<Utc>>,
-    #[serde(default, rename = "conversionContract")] pub conversion_contract: Option<String>,
-    #[serde(default, rename = "conversionEvent")] pub conversion_event: Option<String>,
-    #[serde(default, rename = "conversionWindowDays")] pub conversion_window_days: Option<i32>,
-    #[serde(default, rename = "brandSafetyKeywords")] pub brand_safety_keywords: Option<Vec<String>>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub vertical: Option<Vertical>,
+    #[serde(default)]
+    pub objective: Option<Objective>,
+    #[serde(default)]
+    pub status: Option<CampaignStatus>,
+    #[serde(default, rename = "pricingModel")]
+    pub pricing_model: Option<PricingModel>,
+    #[serde(default, rename = "bidStrategy")]
+    pub bid_strategy: Option<BidStrategy>,
+    #[serde(default)]
+    pub pacing: Option<Pacing>,
+    #[serde(default, rename = "budgetUsd")]
+    pub budget_usd: Option<f64>,
+    #[serde(default, rename = "dailyCapUsd")]
+    pub daily_cap_usd: Option<f64>,
+    #[serde(default, rename = "bidUsd")]
+    pub bid_usd: Option<f64>,
+    #[serde(default, rename = "frequencyCapPerWallet")]
+    pub frequency_cap_per_wallet: Option<i32>,
+    #[serde(default, rename = "frequencyCapHours")]
+    pub frequency_cap_hours: Option<i32>,
+    #[serde(default, rename = "startDate")]
+    pub start_date: Option<DateTime<Utc>>,
+    #[serde(default, rename = "endDate")]
+    pub end_date: Option<DateTime<Utc>>,
+    #[serde(default, rename = "conversionContract")]
+    pub conversion_contract: Option<String>,
+    #[serde(default, rename = "conversionEvent")]
+    pub conversion_event: Option<String>,
+    #[serde(default, rename = "conversionWindowDays")]
+    pub conversion_window_days: Option<i32>,
+    #[serde(default, rename = "brandSafetyKeywords")]
+    pub brand_safety_keywords: Option<Vec<String>>,
 }

@@ -5,9 +5,15 @@ use crate::dto::ensure;
 use crate::enums::*;
 use crate::error::AppResult;
 
-fn default_status() -> CampaignStatus { CampaignStatus::Draft }
-fn default_pricing() -> PricingModel { PricingModel::Cpm }
-fn default_bid() -> BidStrategy { BidStrategy::Manual }
+fn default_status() -> CampaignStatus {
+    CampaignStatus::Draft
+}
+fn default_pricing() -> PricingModel {
+    PricingModel::Cpm
+}
+fn default_bid() -> BidStrategy {
+    BidStrategy::Manual
+}
 
 #[derive(Debug, Deserialize)]
 pub struct CreateAdGroupInput {
@@ -47,12 +53,20 @@ impl CreateAdGroupInput {
 
 #[derive(Debug, Deserialize)]
 pub struct UpdateAdGroupInput {
-    #[serde(default)] pub name: Option<String>,
-    #[serde(default)] pub status: Option<CampaignStatus>,
-    #[serde(default, rename = "bidUsd")] pub bid_usd: Option<f64>,
-    #[serde(default, rename = "pricingModel")] pub pricing_model: Option<PricingModel>,
-    #[serde(default, rename = "bidStrategy")] pub bid_strategy: Option<BidStrategy>,
-    #[serde(default, rename = "dailyCapUsd")] pub daily_cap_usd: Option<f64>,
-    #[serde(default, rename = "startDate")] pub start_date: Option<DateTime<Utc>>,
-    #[serde(default, rename = "endDate")] pub end_date: Option<DateTime<Utc>>,
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default)]
+    pub status: Option<CampaignStatus>,
+    #[serde(default, rename = "bidUsd")]
+    pub bid_usd: Option<f64>,
+    #[serde(default, rename = "pricingModel")]
+    pub pricing_model: Option<PricingModel>,
+    #[serde(default, rename = "bidStrategy")]
+    pub bid_strategy: Option<BidStrategy>,
+    #[serde(default, rename = "dailyCapUsd")]
+    pub daily_cap_usd: Option<f64>,
+    #[serde(default, rename = "startDate")]
+    pub start_date: Option<DateTime<Utc>>,
+    #[serde(default, rename = "endDate")]
+    pub end_date: Option<DateTime<Utc>>,
 }

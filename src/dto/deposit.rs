@@ -5,7 +5,9 @@ use crate::enums::DepositNetwork;
 use crate::error::AppResult;
 use crate::helpers::validation::is_tx_hash;
 
-fn default_network() -> DepositNetwork { DepositNetwork::Sepolia }
+fn default_network() -> DepositNetwork {
+    DepositNetwork::Sepolia
+}
 
 #[derive(Debug, Deserialize)]
 pub struct DepositInput {

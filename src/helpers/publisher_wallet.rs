@@ -48,7 +48,8 @@ pub async fn load_page_data(state: &AppState, publisher_id: &str) -> AppResult<P
     .fetch_all(&state.db)
     .await?;
 
-    let placement_ids: Vec<String> = earnings.iter().filter_map(|e| e.placement_id.clone()).collect();
+    let placement_ids: Vec<String> =
+        earnings.iter().filter_map(|e| e.placement_id.clone()).collect();
     let placements = if placement_ids.is_empty() {
         Vec::new()
     } else {

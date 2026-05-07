@@ -5,12 +5,11 @@ pub async fn get_or_create(
     user_id: &str,
     fallback_name: &str,
 ) -> AppResult<Advertiser> {
-    if let Some(existing) = sqlx::query_as::<_, Advertiser>(
-        r#"SELECT * FROM advertiser WHERE "userId" = $1"#,
-    )
-    .bind(user_id)
-    .fetch_optional(&state.db)
-    .await?
+    if let Some(existing) =
+        sqlx::query_as::<_, Advertiser>(r#"SELECT * FROM advertiser WHERE "userId" = $1"#)
+            .bind(user_id)
+            .fetch_optional(&state.db)
+            .await?
     {
         return Ok(existing);
     }

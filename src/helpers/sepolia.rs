@@ -2,11 +2,13 @@ use num_bigint::BigUint;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::{error::{AppError, AppResult}, state::AppState};
+use crate::{
+    error::{AppError, AppResult},
+    state::AppState,
+};
 
 pub const USDC_SEPOLIA_CONTRACT: &str = "0x1c7d4b196cb0c7b01d743fbc6116a902379c7238";
-const TRANSFER_TOPIC: &str =
-    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const TRANSFER_TOPIC: &str = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 #[derive(Debug, Deserialize)]
 struct RpcLog {
@@ -87,16 +89,14 @@ pub async fn verify_usdc_transfer(
     if !res.status().is_success() {
         return Err(AppError::Upstream(format!("Sepolia RPC status {}", res.status())));
     }
-    let env: RpcEnvelope<RpcReceipt> = res
-        .json()
-        .await
-        .map_err(|e| AppError::Upstream(format!("Sepolia RPC parse: {e}")))?;
+    let env: RpcEnvelope<RpcReceipt> =
+        res.json().await.map_err(|e| AppError::Upstream(format!("Sepolia RPC parse: {e}")))?;
     if let Some(err) = env.error {
         return Err(AppError::Upstream(format!("Sepolia RPC error: {}", err.message)));
     }
-    let receipt = env
-        .result
-        .ok_or_else(|| AppError::Validation("Transaction not found yet — wait for confirmation and retry".into()))?;
+    let receipt = env.result.ok_or_else(|| {
+        AppError::Validation("Transaction not found yet — wait for confirmation and retry".into())
+    })?;
     if receipt.status != "0x1" {
         return Err(AppError::Validation("Transaction failed on-chain".into()));
     }
@@ -131,10 +131,5 @@ pub async fn verify_usdc_transfer(
     let block_number = i32::from_str_radix(receipt.block_number.trim_start_matches("0x"), 16)
         .map_err(|_| AppError::Internal("Invalid block number from RPC".into()))?;
 
-    Ok(VerifiedTransfer {
-        from_address,
-        to_address,
-        amount_usdc_cents: cents,
-        block_number,
-    })
+    Ok(VerifiedTransfer { from_address, to_address, amount_usdc_cents: cents, block_number })
 }

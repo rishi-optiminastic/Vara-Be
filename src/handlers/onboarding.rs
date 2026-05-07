@@ -2,11 +2,8 @@ use axum::{extract::State, Json};
 use serde_json::{json, Value};
 
 use crate::{
-    auth::AdvertiserCtx,
-    dto::onboarding::AdvertiserOnboardingInput,
-    entities::Advertiser,
-    error::AppResult,
-    state::AppState,
+    auth::AdvertiserCtx, dto::onboarding::AdvertiserOnboardingInput, entities::Advertiser,
+    error::AppResult, state::AppState,
 };
 
 pub async fn submit(
@@ -26,11 +23,7 @@ pub async fn submit(
     combined.extend(input.treasury_wallets.iter().filter(|s| !s.is_empty()).cloned());
     combined.extend(input.campaign_wallets.iter().filter(|s| !s.is_empty()).cloned());
 
-    let primary_chain = input
-        .supported_chains
-        .first()
-        .copied()
-        .unwrap_or(ctx.advertiser.chain);
+    let primary_chain = input.supported_chains.first().copied().unwrap_or(ctx.advertiser.chain);
 
     let advertiser = sqlx::query_as::<_, Advertiser>(
         r#"UPDATE advertiser SET

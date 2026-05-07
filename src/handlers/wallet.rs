@@ -11,10 +11,7 @@ use crate::{
     state::AppState,
 };
 
-pub async fn get(
-    State(state): State<AppState>,
-    ctx: AdvertiserCtx,
-) -> AppResult<Json<Value>> {
+pub async fn get(State(state): State<AppState>, ctx: AdvertiserCtx) -> AppResult<Json<Value>> {
     let data = wallet_helpers::load_page_data(&state, &ctx.advertiser.id).await?;
     Ok(Json(json!({ "wallet": data.wallet, "transactions": data.transactions })))
 }
@@ -26,27 +23,20 @@ pub async fn create_deposit(
 ) -> AppResult<(StatusCode, Json<Value>)> {
     input.validate()?;
 
-    let receiver = state
-        .config
-        .wallet_deposit_receiver_sepolia
-        .clone()
-        .ok_or_else(|| {
-            AppError::Internal(
-                "Server is not configured to accept deposits. Set WALLET_DEPOSIT_RECEIVER_SEPOLIA."
-                    .into(),
-            )
-        })?;
+    let receiver = state.config.wallet_deposit_receiver_sepolia.clone().ok_or_else(|| {
+        AppError::Internal(
+            "Server is not configured to accept deposits. Set WALLET_DEPOSIT_RECEIVER_SEPOLIA."
+                .into(),
+        )
+    })?;
 
-    let existing: Option<String> = sqlx::query_scalar(
-        r#"SELECT id FROM deposit WHERE "txHash" = $1"#,
-    )
-    .bind(&input.tx_hash)
-    .fetch_optional(&state.db)
-    .await?;
+    let existing: Option<String> =
+        sqlx::query_scalar(r#"SELECT id FROM deposit WHERE "txHash" = $1"#)
+            .bind(&input.tx_hash)
+            .fetch_optional(&state.db)
+            .await?;
     if existing.is_some() {
-        return Err(AppError::Conflict(
-            "This transaction has already been credited".into(),
-        ));
+        return Err(AppError::Conflict("This transaction has already been credited".into()));
     }
 
     let verified = sepolia::verify_usdc_transfer(&state, &input.tx_hash, &receiver).await?;
@@ -74,10 +64,7 @@ pub async fn create_deposit(
     let short_from = format!(
         "Sepolia · {}…{}",
         &verified.from_address.get(..6).unwrap_or(""),
-        &verified
-            .from_address
-            .get(verified.from_address.len().saturating_sub(4)..)
-            .unwrap_or(""),
+        &verified.from_address.get(verified.from_address.len().saturating_sub(4)..).unwrap_or(""),
     );
     let wallet_tx = sqlx::query_as::<_, WalletTransaction>(
         r#"INSERT INTO wallet_transaction (id, "walletId", "type", status, "amountUsdcCents",

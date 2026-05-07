@@ -1,0 +1,6 @@
+# Pinned so every machine + CI uses the same compiler.
+# Bump deliberately; rustup will install on first invocation.
+[toolchain]
+channel = "1.88"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

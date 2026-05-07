@@ -1,4 +1,7 @@
-use axum::{extract::{Query, State}, Json};
+use axum::{
+    extract::{Query, State},
+    Json,
+};
 use chrono::{Duration, Utc};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -62,12 +65,10 @@ pub async fn dsp_dashboard(
     let targetings = if ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query_as::<_, Targeting>(
-            r#"SELECT * FROM targeting WHERE "campaignId" = ANY($1)"#,
-        )
-        .bind(&ids)
-        .fetch_all(&state.db)
-        .await?
+        sqlx::query_as::<_, Targeting>(r#"SELECT * FROM targeting WHERE "campaignId" = ANY($1)"#)
+            .bind(&ids)
+            .fetch_all(&state.db)
+            .await?
     };
     let recent_payload: Vec<Value> = recent
         .into_iter()
@@ -215,20 +216,14 @@ pub async fn ssp_statement_detail(
 
 /// Lightweight `/api/me` endpoint that returns the session + advertiser/publisher
 /// context (for a frontend client to bootstrap).
-pub async fn me_dsp(
-    _: State<AppState>,
-    ctx: AdvertiserCtx,
-) -> AppResult<Json<Value>> {
+pub async fn me_dsp(_: State<AppState>, ctx: AdvertiserCtx) -> AppResult<Json<Value>> {
     Ok(Json(json!({
         "user": ctx.session.user,
         "advertiser": ctx.advertiser,
     })))
 }
 
-pub async fn me_ssp(
-    _: State<AppState>,
-    ctx: PublisherCtx,
-) -> AppResult<Json<Value>> {
+pub async fn me_ssp(_: State<AppState>, ctx: PublisherCtx) -> AppResult<Json<Value>> {
     Ok(Json(json!({
         "user": ctx.session.user,
         "publisher": ctx.publisher,

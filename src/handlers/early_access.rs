@@ -1,10 +1,7 @@
 use axum::Json;
 use serde_json::{json, Value};
 
-use crate::{
-    dto::early_access::EarlyAccessInput,
-    error::AppResult,
-};
+use crate::{dto::early_access::EarlyAccessInput, error::AppResult};
 
 pub async fn submit(Json(input): Json<EarlyAccessInput>) -> AppResult<Json<Value>> {
     input.validate()?;

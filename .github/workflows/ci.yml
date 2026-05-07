@@ -1,0 +1,49 @@
+name: be-ci
+
+on:
+  push:
+    branches: [main, master]
+    paths: ['be/**', '.github/workflows/**']
+  pull_request:
+    paths: ['be/**', '.github/workflows/**']
+
+defaults:
+  run:
+    working-directory: be
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: -D warnings
+
+jobs:
+  fmt:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  clippy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: be
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
+  build-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: be
+      - run: cargo build --all-targets
+      - run: cargo test --all-targets

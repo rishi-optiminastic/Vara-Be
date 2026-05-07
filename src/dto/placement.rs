@@ -8,7 +8,9 @@ use crate::error::AppResult;
 
 static NAME_RE: Lazy<Regex> = Lazy::new(|| Regex::new(r"^[a-zA-Z0-9_-]+$").unwrap());
 
-fn default_floor() -> i32 { 0 }
+fn default_floor() -> i32 {
+    0
+}
 
 #[derive(Debug, Deserialize)]
 pub struct CreatePlacementInput {
@@ -34,8 +36,12 @@ impl CreatePlacementInput {
                 "Banner requires width and height",
             )?;
         }
-        if let Some(w) = self.width { ensure(w > 0 && w <= 4096, "Width out of range")?; }
-        if let Some(h) = self.height { ensure(h > 0 && h <= 4096, "Height out of range")?; }
+        if let Some(w) = self.width {
+            ensure(w > 0 && w <= 4096, "Width out of range")?;
+        }
+        if let Some(h) = self.height {
+            ensure(h > 0 && h <= 4096, "Height out of range")?;
+        }
         ensure(self.floor_price_usdc_cents >= 0, "Floor price must be non-negative")?;
         Ok(())
     }

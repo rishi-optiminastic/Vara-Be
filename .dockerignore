@@ -1,0 +1,12 @@
+target
+.git
+.github
+.env
+.env.*
+*.log
+**/*.md
+Dockerfile
+.dockerignore
+.gitignore
+Justfile
+rustfmt.toml

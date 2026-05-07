@@ -14,10 +14,7 @@ use crate::{
     state::AppState,
 };
 
-async fn enrich(
-    state: &AppState,
-    groups: Vec<AdGroup>,
-) -> AppResult<Vec<Value>> {
+async fn enrich(state: &AppState, groups: Vec<AdGroup>) -> AppResult<Vec<Value>> {
     let group_ids: Vec<String> = groups.iter().map(|g| g.id.clone()).collect();
     let campaign_ids: Vec<String> = groups.iter().map(|g| g.campaign_id.clone()).collect();
     let targetings = if group_ids.is_empty() {
@@ -33,12 +30,10 @@ async fn enrich(
     let campaigns = if campaign_ids.is_empty() {
         Vec::new()
     } else {
-        sqlx::query_as::<_, Campaign>(
-            r#"SELECT * FROM campaign WHERE id = ANY($1)"#,
-        )
-        .bind(&campaign_ids)
-        .fetch_all(&state.db)
-        .await?
+        sqlx::query_as::<_, Campaign>(r#"SELECT * FROM campaign WHERE id = ANY($1)"#)
+            .bind(&campaign_ids)
+            .fetch_all(&state.db)
+            .await?
     };
     Ok(groups
         .into_iter()
@@ -49,10 +44,7 @@ async fn enrich(
             if let Some(obj) = v.as_object_mut() {
                 obj.insert("targeting".into(), serde_json::to_value(t).unwrap_or(Value::Null));
                 if let Some(c) = c {
-                    obj.insert(
-                        "campaign".into(),
-                        json!({ "id": c.id, "name": c.name }),
-                    );
+                    obj.insert("campaign".into(), json!({ "id": c.id, "name": c.name }));
                 } else {
                     obj.insert("campaign".into(), Value::Null);
                 }
@@ -62,10 +54,7 @@ async fn enrich(
         .collect())
 }
 
-pub async fn list(
-    State(state): State<AppState>,
-    ctx: AdvertiserCtx,
-) -> AppResult<Json<Value>> {
+pub async fn list(State(state): State<AppState>, ctx: AdvertiserCtx) -> AppResult<Json<Value>> {
     let groups = sqlx::query_as::<_, AdGroup>(
         r#"SELECT g.* FROM ad_group g
            JOIN campaign c ON c.id = g."campaignId"
@@ -79,11 +68,7 @@ pub async fn list(
     Ok(Json(json!({ "adGroups": payload })))
 }
 
-async fn find_owned(
-    state: &AppState,
-    id: &str,
-    advertiser_id: &str,
-) -> AppResult<AdGroup> {
+async fn find_owned(state: &AppState, id: &str, advertiser_id: &str) -> AppResult<AdGroup> {
     sqlx::query_as::<_, AdGroup>(
         r#"SELECT g.* FROM ad_group g
            JOIN campaign c ON c.id = g."campaignId"
@@ -102,13 +87,12 @@ pub async fn create(
     Json(input): Json<CreateAdGroupInput>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     input.validate()?;
-    let owns: Option<String> = sqlx::query_scalar(
-        r#"SELECT id FROM campaign WHERE id = $1 AND "advertiserId" = $2"#,
-    )
-    .bind(&input.campaign_id)
-    .bind(&ctx.advertiser.id)
-    .fetch_optional(&state.db)
-    .await?;
+    let owns: Option<String> =
+        sqlx::query_scalar(r#"SELECT id FROM campaign WHERE id = $1 AND "advertiserId" = $2"#)
+            .bind(&input.campaign_id)
+            .bind(&ctx.advertiser.id)
+            .fetch_optional(&state.db)
+            .await?;
     if owns.is_none() {
         return Err(AppError::NotFound);
     }
@@ -200,9 +184,6 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
     find_owned(&state, &id, &ctx.advertiser.id).await?;
-    sqlx::query("DELETE FROM ad_group WHERE id = $1")
-        .bind(&id)
-        .execute(&state.db)
-        .await?;
+    sqlx::query("DELETE FROM ad_group WHERE id = $1").bind(&id).execute(&state.db).await?;
     Ok(Json(json!({ "ok": true })))
 }
