@@ -22,10 +22,18 @@ macro_rules! pg_enum {
         $quoted_array:literal,
         [$($variant:ident => $sql:literal),* $(,)?]
     ) => {
+        // Per-variant `#[serde(rename = $sql)]` keeps the SQL token as the
+        // single source of truth for both Postgres and JSON. Don't switch to
+        // `rename_all = "SCREAMING_SNAKE_CASE"`: variants like `Headline1`
+        // serialize to `HEADLINE1` (no underscore before the digit) but the
+        // SQL/JSON wire form is `HEADLINE_1`, so they wouldn't roundtrip and
+        // the JSON extractor fails the request as 422.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-        #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
         pub enum $name {
-            $($variant,)*
+            $(
+                #[serde(rename = $sql)]
+                $variant,
+            )*
         }
 
         impl $name {
@@ -217,4 +225,70 @@ pg_enum!(PayoutStatus, "PayoutStatus", "\"PayoutStatus\"", "_PayoutStatus", "\"_
     Submitted => "SUBMITTED",
     Confirmed => "CONFIRMED",
     Failed => "FAILED",
+]);
+
+// ===================== Multi-format ads =====================
+
+pg_enum!(AdType, "AdType", "\"AdType\"", "_AdType", "\"_AdType\"", [
+    StaticDisplay => "STATIC_DISPLAY",
+    ResponsiveDisplay => "RESPONSIVE_DISPLAY",
+    VideoInStream => "VIDEO_IN_STREAM",
+    VideoOutstream => "VIDEO_OUTSTREAM",
+    VideoRewarded => "VIDEO_REWARDED",
+    Native => "NATIVE",
+    AppInstall => "APP_INSTALL",
+    Interstitial => "INTERSTITIAL",
+    Html5 => "HTML5",
+    WalletContextual => "WALLET_CONTEXTUAL",
+    TokenGated => "TOKEN_GATED",
+    CatalogNft => "CATALOG_NFT",
+]);
+
+pg_enum!(AdStatus, "AdStatus", "\"AdStatus\"", "_AdStatus", "\"_AdStatus\"", [
+    Draft => "DRAFT",
+    InReview => "IN_REVIEW",
+    Active => "ACTIVE",
+    Paused => "PAUSED",
+    Rejected => "REJECTED",
+    Archived => "ARCHIVED",
+]);
+
+pg_enum!(AssetType, "AssetType", "\"AssetType\"", "_AssetType", "\"_AssetType\"", [
+    Image => "IMAGE",
+    Video => "VIDEO",
+    Headline => "HEADLINE",
+    LongHeadline => "LONG_HEADLINE",
+    Description => "DESCRIPTION",
+    Logo => "LOGO",
+    HtmlBundle => "HTML_BUNDLE",
+    CallToAction => "CALL_TO_ACTION",
+    ClickUrl => "CLICK_URL",
+    ProductFeedItem => "PRODUCT_FEED_ITEM",
+]);
+
+pg_enum!(AssetStatus, "AssetStatus", "\"AssetStatus\"", "_AssetStatus", "\"_AssetStatus\"", [
+    PendingReview => "PENDING_REVIEW",
+    Approved => "APPROVED",
+    Rejected => "REJECTED",
+    Archived => "ARCHIVED",
+]);
+
+pg_enum!(AssetRole, "AssetRole", "\"AssetRole\"", "_AssetRole", "\"_AssetRole\"", [
+    PrimaryImage => "PRIMARY_IMAGE",
+    SquareImage => "SQUARE_IMAGE",
+    PortraitImage => "PORTRAIT_IMAGE",
+    Logo => "LOGO",
+    VideoFile => "VIDEO_FILE",
+    CompanionBanner => "COMPANION_BANNER",
+    Headline1 => "HEADLINE_1",
+    Headline2 => "HEADLINE_2",
+    Headline3 => "HEADLINE_3",
+    Headline4 => "HEADLINE_4",
+    Headline5 => "HEADLINE_5",
+    LongHeadline => "LONG_HEADLINE",
+    Description1 => "DESCRIPTION_1",
+    Description2 => "DESCRIPTION_2",
+    Description3 => "DESCRIPTION_3",
+    Cta => "CTA",
+    HtmlBundle => "HTML_BUNDLE",
 ]);

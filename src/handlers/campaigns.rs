@@ -15,8 +15,11 @@ use crate::{
         targeting::TargetingInput,
     },
     entities::{Campaign, Creative, MetricDaily, Targeting},
+    enums::CampaignStatus,
     error::{AppError, AppResult},
-    helpers::{self, creatives::format_dims, money::usd_to_cents},
+    helpers::{
+        self, creatives::format_dims, money::usd_to_cents, wallet_escrow,
+    },
     state::AppState,
 };
 
@@ -127,6 +130,21 @@ pub async fn create(
     }
 
     tx.commit().await?;
+
+    // Reserve budget from the wallet when the campaign starts ACTIVE.
+    if matches!(campaign.status, CampaignStatus::Active) {
+        if let Err(err) = wallet_escrow::reserve_for_campaign(&state.db, &campaign.id).await {
+            // Roll back: delete the just-created campaign so the user can fix
+            // their budget instead of being stuck with a half-active record.
+            sqlx::query("DELETE FROM campaign WHERE id = $1")
+                .bind(&campaign.id)
+                .execute(&state.db)
+                .await
+                .ok();
+            return Err(err);
+        }
+    }
+
     Ok((StatusCode::CREATED, Json(json!({ "campaign": campaign }))))
 }
 
@@ -170,7 +188,7 @@ pub async fn update(
     Path(id): Path<String>,
     Json(input): Json<UpdateCampaignInput>,
 ) -> AppResult<Json<Value>> {
-    load_owned(&state, &id, &ctx.advertiser.id).await?;
+    let prev = load_owned(&state, &id, &ctx.advertiser.id).await?;
     // Build dynamic UPDATE — pragmatic approach using COALESCE.
     let campaign = sqlx::query_as::<_, Campaign>(
         r#"UPDATE campaign SET
@@ -226,6 +244,29 @@ pub async fn update(
     .bind(&input.brand_safety_keywords)
     .fetch_one(&state.db)
     .await?;
+
+    // Escrow lifecycle on status transitions.
+    if prev.status != campaign.status {
+        let becoming_active = matches!(campaign.status, CampaignStatus::Active)
+            && !matches!(prev.status, CampaignStatus::Active);
+        let leaving_active = matches!(prev.status, CampaignStatus::Active)
+            && !matches!(campaign.status, CampaignStatus::Active);
+        if becoming_active {
+            if let Err(err) = wallet_escrow::reserve_for_campaign(&state.db, &campaign.id).await {
+                // Roll status back so the campaign doesn't sit half-active.
+                sqlx::query(r#"UPDATE campaign SET status = $2 WHERE id = $1"#)
+                    .bind(&campaign.id)
+                    .bind(prev.status)
+                    .execute(&state.db)
+                    .await
+                    .ok();
+                return Err(err);
+            }
+        } else if leaving_active {
+            wallet_escrow::release_from_campaign(&state.db, &campaign.id).await?;
+        }
+    }
+
     Ok(Json(json!({ "campaign": campaign })))
 }
 
@@ -234,7 +275,10 @@ pub async fn delete(
     ctx: AdvertiserCtx,
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
-    load_owned(&state, &id, &ctx.advertiser.id).await?;
+    let prev = load_owned(&state, &id, &ctx.advertiser.id).await?;
+    if prev.reserved_usdc_cents > 0 {
+        wallet_escrow::release_from_campaign(&state.db, &id).await.ok();
+    }
     sqlx::query("DELETE FROM campaign WHERE id = $1").bind(&id).execute(&state.db).await?;
     Ok(Json(json!({ "ok": true })))
 }

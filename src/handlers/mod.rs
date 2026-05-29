@@ -1,4 +1,7 @@
 pub mod ad_groups;
+pub mod ads;
+pub mod advertisers;
+pub mod assets;
 pub mod campaigns;
 pub mod creatives;
 pub mod early_access;

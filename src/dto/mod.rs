@@ -1,4 +1,6 @@
+pub mod ad;
 pub mod ad_group;
+pub mod asset;
 pub mod campaign;
 pub mod creative;
 pub mod deposit;

@@ -18,6 +18,8 @@ pub enum AppError {
     Validation(String),
     #[error("bad request: {0}")]
     BadRequest(String),
+    #[error("payment required: {0}")]
+    PaymentRequired(String),
     #[error("upstream: {0}")]
     Upstream(String),
     #[error(transparent)]
@@ -37,6 +39,7 @@ impl IntoResponse for AppError {
             AppError::Conflict(m) => (StatusCode::CONFLICT, m.clone()),
             AppError::Validation(m) => (StatusCode::UNPROCESSABLE_ENTITY, m.clone()),
             AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m.clone()),
+            AppError::PaymentRequired(m) => (StatusCode::PAYMENT_REQUIRED, m.clone()),
             AppError::Upstream(m) => (StatusCode::BAD_GATEWAY, m.clone()),
             AppError::Sqlx(e) => {
                 tracing::error!(error = ?e, "database error");

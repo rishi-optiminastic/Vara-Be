@@ -11,6 +11,12 @@ pub fn build() -> Router<AppState> {
         // as a back-compat alias of liveness.
         .route("/", get(handlers::health::liveness))
         .route("/health", get(handlers::health::liveness))
+        // Advertiser accounts (multi-account-under-one-login switcher)
+        .route(
+            "/api/advertisers",
+            get(handlers::advertisers::list).post(handlers::advertisers::create),
+        )
+        .route("/api/advertisers/:id/activate", post(handlers::advertisers::activate))
         // Campaigns
         .route("/api/campaigns", get(handlers::campaigns::list).post(handlers::campaigns::create))
         .route(
@@ -29,9 +35,21 @@ pub fn build() -> Router<AppState> {
                 .patch(handlers::ad_groups::update)
                 .delete(handlers::ad_groups::delete),
         )
-        // Creatives
+        // Creatives (legacy single-asset model)
         .route("/api/creatives", post(handlers::creatives::create))
         .route("/api/creatives/:id", delete(handlers::creatives::delete))
+        // Assets (multi-format ads: reusable image/video/text primitives)
+        .route("/api/assets", get(handlers::assets::list))
+        .route("/api/assets/text", post(handlers::assets::create_text))
+        .route("/api/assets/file", post(handlers::assets::create_file))
+        .route("/api/assets/presign-upload", post(handlers::assets::presign_upload))
+        .route("/api/assets/:id", delete(handlers::assets::delete_asset))
+        // Ads (multi-format compositions of Assets, attached to an AdGroup)
+        .route("/api/ads", get(handlers::ads::list).post(handlers::ads::create))
+        .route(
+            "/api/ads/:id",
+            get(handlers::ads::get).patch(handlers::ads::update).delete(handlers::ads::delete_ad),
+        )
         // Segments
         .route("/api/segments", get(handlers::segments::list))
         // Onboarding (DSP)
@@ -53,6 +71,9 @@ pub fn build() -> Router<AppState> {
         .route("/api/ssp/onboarding", post(handlers::ssp_onboarding::submit))
         .route("/api/ssp/payouts", post(handlers::ssp_payouts::withdraw))
         .route("/api/ssp/payouts/address", patch(handlers::ssp_payouts::update_address))
+        .route("/api/ssp/payouts/:id/confirm", post(handlers::ssp_payouts::confirm))
+        .route("/api/ssp/statements/finalize", post(handlers::ssp_payouts::finalize_statement))
+        .route("/api/ssp/earnings/credit", post(handlers::ssp_payouts::credit_earning))
         // Page-data endpoints (used by Next.js Server Components)
         .route("/api/page/dsp/dashboard", get(handlers::page_data::dsp_dashboard))
         .route("/api/page/dsp/wallet", get(handlers::page_data::dsp_wallet_page))

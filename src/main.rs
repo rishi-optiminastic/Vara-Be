@@ -34,11 +34,17 @@ async fn main() {
 
     let config = Config::from_env();
     let db = PgPoolOptions::new()
-        .max_connections(10)
-        .acquire_timeout(Duration::from_secs(5))
-        .connect(&config.database_url)
-        .await
-        .expect("failed to connect to database");
+        .max_connections(25)
+        // Avoid eagerly warming connections — Neon cold-starts and the pooler
+        // can stall the first handshake past our acquire timeout, leaving the
+        // whole pool dead. Lazy is fine for a dev/serverless DB.
+        .min_connections(0)
+        .acquire_timeout(Duration::from_secs(15))
+        .idle_timeout(Some(Duration::from_secs(600)))
+        .max_lifetime(Some(Duration::from_secs(1800)))
+        .test_before_acquire(false)
+        .connect_lazy(&config.database_url)
+        .expect("failed to build database pool");
 
     let http = reqwest::Client::builder()
         .timeout(Duration::from_secs(15))
@@ -46,11 +52,16 @@ async fn main() {
         .expect("failed to build http client");
 
     let bind_addr = config.bind_addr.clone();
-    let allowed_origin = config.allowed_origin.clone();
+    let allowed_origins: Vec<HeaderValue> = config
+        .allowed_origins
+        .iter()
+        .map(|o| o.parse::<HeaderValue>().expect("invalid allowed origin"))
+        .collect();
+    tracing::info!(origins = ?config.allowed_origins, "cors allowed origins");
     let state = AppState { db, config, http };
 
     let cors = CorsLayer::new()
-        .allow_origin(allowed_origin.parse::<HeaderValue>().expect("invalid NEXT_PUBLIC_APP_URL"))
+        .allow_origin(allowed_origins)
         .allow_methods([
             Method::GET,
             Method::POST,

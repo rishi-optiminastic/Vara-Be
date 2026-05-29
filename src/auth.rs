@@ -8,6 +8,11 @@ use crate::{error::AppError, helpers, state::AppState};
 
 const SESSION_COOKIE_NAME: &str = "better-auth.session_token";
 const FALLBACK_COOKIE_NAME: &str = "session_token";
+/// Header the FE sends to scope the request to a specific advertiser
+/// account when a user has more than one. Takes precedence over the
+/// user's persisted active selection so a tab can act on a non-default
+/// account without mutating the user's state.
+const ACTIVE_ADVERTISER_HEADER: &str = "x-vara-advertiser-id";
 
 #[derive(Debug, Clone, Serialize)]
 pub struct AuthUser {
@@ -97,9 +102,132 @@ impl FromRequestParts<AppState> for AdvertiserCtx {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let session = SessionCtx::from_request_parts(parts, state).await?;
-        let advertiser =
-            helpers::advertiser::get_or_create(state, &session.user.id, &session.user.name).await?;
+        // Active-account resolution order:
+        //   1. `x-vara-advertiser-id` header (per-request scoping from the FE)
+        //   2. `user.activeAdvertiserId` (the user's persisted selection)
+        //   3. oldest advertiser owned by the user (deterministic default)
+        //   4. bootstrap a new advertiser on first-ever login
+        //
+        // Steps 1–3 collapse into a single JOIN in the hot path.
+        let jar = CookieJar::from_headers(&parts.headers);
+        let raw = jar
+            .get(SESSION_COOKIE_NAME)
+            .or_else(|| jar.get(FALLBACK_COOKIE_NAME))
+            .ok_or(AppError::Unauthorized)?
+            .value()
+            .to_string();
+        let token = extract_token(&raw).to_string();
+
+        let requested_advertiser_id: Option<String> = parts
+            .headers
+            .get(ACTIVE_ADVERTISER_HEADER)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+
+        // Single round-trip: session+user, the user's persisted active
+        // advertiser, AND the header-requested advertiser (if any) — both
+        // joined under the ownership predicate so we never resolve to an
+        // advertiser the caller doesn't own.
+        let row_opt = sqlx::query(
+            r#"SELECT
+                 s.id              AS session_id,
+                 s."expiresAt"     AS expires_at,
+                 s."userId"        AS user_id,
+                 u.email           AS email,
+                 u.name            AS name,
+                 u."activeAdvertiserId" AS active_advertiser_id,
+                 req.id            AS req_id,
+                 req."projectName" AS req_project_name,
+                 req."websiteUrl"  AS req_website_url,
+                 req."contractAddrs" AS req_contract_addrs,
+                 req.chain         AS req_chain,
+                 req."createdAt"   AS req_created_at,
+                 req."updatedAt"   AS req_updated_at,
+                 act.id            AS act_id,
+                 act."projectName" AS act_project_name,
+                 act."websiteUrl"  AS act_website_url,
+                 act."contractAddrs" AS act_contract_addrs,
+                 act.chain         AS act_chain,
+                 act."createdAt"   AS act_created_at,
+                 act."updatedAt"   AS act_updated_at
+               FROM session s
+               JOIN "user" u ON u.id = s."userId"
+               LEFT JOIN advertiser req
+                 ON req.id = $2 AND req."userId" = u.id
+               LEFT JOIN advertiser act
+                 ON act.id = u."activeAdvertiserId" AND act."userId" = u.id
+               WHERE s.token = $1"#,
+        )
+        .bind(&token)
+        .bind(requested_advertiser_id.as_deref().unwrap_or(""))
+        .fetch_optional(&state.db)
+        .await
+        .map_err(|e| {
+            tracing::warn!(error = %e, "session+advertiser lookup failed");
+            AppError::Unauthorized
+        })?;
+        let row = row_opt.ok_or(AppError::Unauthorized)?;
+
+        use sqlx::Row;
+        let expires_at: NaiveDateTime = row.get("expires_at");
+        if expires_at < Utc::now().naive_utc() {
+            return Err(AppError::Unauthorized);
+        }
+        let user = AuthUser {
+            id: row.get("user_id"),
+            email: row.get("email"),
+            name: row.get("name"),
+        };
+        let session = SessionCtx { user, session_id: row.get("session_id"), expires_at };
+
+        // If the FE explicitly asked for an advertiser, honour it only when
+        // it resolved through the ownership join. Anything else is a 403
+        // (silently falling back would let stale FE state read another
+        // account's data).
+        if requested_advertiser_id.is_some() {
+            let req_id: Option<String> = row.try_get("req_id").ok().flatten();
+            if let Some(id) = req_id {
+                let advertiser = crate::entities::Advertiser {
+                    id,
+                    user_id: session.user.id.clone(),
+                    project_name: row.get("req_project_name"),
+                    website_url: row.try_get::<Option<String>, _>("req_website_url").unwrap_or(None),
+                    contract_addrs: row.get("req_contract_addrs"),
+                    chain: row.get("req_chain"),
+                    created_at: row.get("req_created_at"),
+                    updated_at: row.get("req_updated_at"),
+                };
+                return Ok(Self { session, advertiser });
+            }
+            return Err(AppError::Forbidden);
+        }
+
+        // No explicit header — use the user's persisted active selection.
+        let act_id: Option<String> = row.try_get("act_id").ok().flatten();
+        if let Some(id) = act_id {
+            let advertiser = crate::entities::Advertiser {
+                id,
+                user_id: session.user.id.clone(),
+                project_name: row.get("act_project_name"),
+                website_url: row.try_get::<Option<String>, _>("act_website_url").unwrap_or(None),
+                contract_addrs: row.get("act_contract_addrs"),
+                chain: row.get("act_chain"),
+                created_at: row.get("act_created_at"),
+                updated_at: row.get("act_updated_at"),
+            };
+            return Ok(Self { session, advertiser });
+        }
+
+        // Persisted pointer is missing/stale (or first-ever login). Fall back
+        // to the oldest advertiser the user owns; if they own none, bootstrap.
+        let owned = helpers::advertiser::list_for_user(state, &session.user.id).await?;
+        let advertiser = if let Some(first) = owned.into_iter().next() {
+            helpers::advertiser::set_active(state, &session.user.id, &first.id).await?;
+            first
+        } else {
+            helpers::advertiser::bootstrap_first(state, &session.user.id, &session.user.name).await?
+        };
         Ok(Self { session, advertiser })
     }
 }

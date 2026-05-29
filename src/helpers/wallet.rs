@@ -1,7 +1,7 @@
 use crate::{
     entities::{Wallet, WalletPageData, WalletTransaction},
     error::AppResult,
-    helpers,
+    helpers::{self, wallet_escrow},
     state::AppState,
 };
 
@@ -27,6 +27,10 @@ pub async fn get_or_create(state: &AppState, advertiser_id: &str) -> AppResult<W
 }
 
 pub async fn load_page_data(state: &AppState, advertiser_id: &str) -> AppResult<WalletPageData> {
+    // Snap reservation state to truth before reading so the FE never renders
+    // stale escrow numbers (e.g. campaigns activated before escrow shipped).
+    wallet_escrow::reconcile_advertiser_reservations(&state.db, advertiser_id).await?;
+
     let wallet = get_or_create(state, advertiser_id).await?;
     let transactions = sqlx::query_as::<_, WalletTransaction>(
         r#"SELECT * FROM wallet_transaction

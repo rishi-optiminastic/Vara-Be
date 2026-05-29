@@ -15,6 +15,9 @@ pub struct User {
     #[serde(rename = "emailVerified")]
     pub email_verified: bool,
     pub image: Option<String>,
+    #[sqlx(rename = "activeAdvertiserId")]
+    #[serde(rename = "activeAdvertiserId")]
+    pub active_advertiser_id: Option<String>,
     #[sqlx(rename = "createdAt")]
     #[serde(rename = "createdAt")]
     pub created_at: NaiveDateTime,
@@ -70,6 +73,12 @@ pub struct Campaign {
     #[sqlx(rename = "budgetUsdCents")]
     #[serde(rename = "budgetUsdCents")]
     pub budget_usd_cents: i32,
+    #[sqlx(rename = "reservedUsdcCents")]
+    #[serde(rename = "reservedUsdcCents")]
+    pub reserved_usdc_cents: i32,
+    #[sqlx(rename = "spentUsdcCents")]
+    #[serde(rename = "spentUsdcCents")]
+    pub spent_usdc_cents: i32,
     #[sqlx(rename = "dailyCapUsdCents")]
     #[serde(rename = "dailyCapUsdCents")]
     pub daily_cap_usd_cents: Option<i32>,
@@ -214,6 +223,110 @@ pub struct Creative {
     #[sqlx(rename = "createdAt")]
     #[serde(rename = "createdAt")]
     pub created_at: NaiveDateTime,
+}
+
+// ========== Multi-format ads ==========
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct Asset {
+    pub id: String,
+    #[sqlx(rename = "advertiserId")]
+    #[serde(rename = "advertiserId")]
+    pub advertiser_id: String,
+    #[sqlx(rename = "type")]
+    #[serde(rename = "type")]
+    pub r#type: AssetType,
+    pub status: AssetStatus,
+    #[sqlx(rename = "textValue")]
+    #[serde(rename = "textValue")]
+    pub text_value: Option<String>,
+    #[sqlx(rename = "fileUrl")]
+    #[serde(rename = "fileUrl")]
+    pub file_url: Option<String>,
+    #[sqlx(rename = "fileMimeType")]
+    #[serde(rename = "fileMimeType")]
+    pub file_mime_type: Option<String>,
+    #[sqlx(rename = "fileBytes")]
+    #[serde(rename = "fileBytes")]
+    pub file_bytes: Option<i32>,
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    #[sqlx(rename = "durationMs")]
+    #[serde(rename = "durationMs")]
+    pub duration_ms: Option<i32>,
+    #[sqlx(rename = "aspectRatio")]
+    #[serde(rename = "aspectRatio")]
+    pub aspect_ratio: Option<String>,
+    #[sqlx(rename = "gatedByContract")]
+    #[serde(rename = "gatedByContract")]
+    pub gated_by_contract: Option<String>,
+    #[sqlx(rename = "createdAt")]
+    #[serde(rename = "createdAt")]
+    pub created_at: NaiveDateTime,
+    #[sqlx(rename = "updatedAt")]
+    #[serde(rename = "updatedAt")]
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct Ad {
+    pub id: String,
+    #[sqlx(rename = "adGroupId")]
+    #[serde(rename = "adGroupId")]
+    pub ad_group_id: String,
+    pub name: String,
+    #[sqlx(rename = "type")]
+    #[serde(rename = "type")]
+    pub r#type: AdType,
+    pub status: AdStatus,
+    #[sqlx(rename = "trafficShare")]
+    #[serde(rename = "trafficShare")]
+    pub traffic_share: i32,
+    #[sqlx(rename = "clickUrl")]
+    #[serde(rename = "clickUrl")]
+    pub click_url: String,
+    #[sqlx(rename = "finalUrlSuffix")]
+    #[serde(rename = "finalUrlSuffix")]
+    pub final_url_suffix: Option<String>,
+    #[sqlx(rename = "hasMinAssets")]
+    #[serde(rename = "hasMinAssets")]
+    pub has_min_assets: bool,
+    #[sqlx(rename = "createdAt")]
+    #[serde(rename = "createdAt")]
+    pub created_at: NaiveDateTime,
+    #[sqlx(rename = "updatedAt")]
+    #[serde(rename = "updatedAt")]
+    pub updated_at: NaiveDateTime,
+}
+
+#[derive(Debug, Clone, FromRow, Serialize)]
+pub struct AdAssetLink {
+    pub id: String,
+    #[sqlx(rename = "adId")]
+    #[serde(rename = "adId")]
+    pub ad_id: String,
+    #[sqlx(rename = "assetId")]
+    #[serde(rename = "assetId")]
+    pub asset_id: String,
+    pub role: AssetRole,
+    pub weight: i32,
+}
+
+/// Ad detail bundle returned by the ads handler. The DTO shape mirrors what
+/// the wizard and ad-detail page need in a single roundtrip — the Ad itself
+/// plus its assets joined through `AdAssetLink`.
+#[derive(Debug, Clone, Serialize)]
+pub struct AdWithAssets {
+    #[serde(flatten)]
+    pub ad: Ad,
+    pub assets: Vec<AdAssetRef>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdAssetRef {
+    pub role: AssetRole,
+    pub weight: i32,
+    pub asset: Asset,
 }
 
 #[derive(Debug, Clone, FromRow, Serialize)]
