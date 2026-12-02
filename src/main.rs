@@ -46,11 +46,6 @@ async fn main() {
         .connect_lazy(&config.database_url)
         .expect("failed to build database pool");
 
-    let http = reqwest::Client::builder()
-        .timeout(Duration::from_secs(15))
-        .build()
-        .expect("failed to build http client");
-
     let bind_addr = config.bind_addr.clone();
     let allowed_origins: Vec<HeaderValue> = config
         .allowed_origins
@@ -58,7 +53,7 @@ async fn main() {
         .map(|o| o.parse::<HeaderValue>().expect("invalid allowed origin"))
         .collect();
     tracing::info!(origins = ?config.allowed_origins, "cors allowed origins");
-    let state = AppState { db, config, http };
+    let state = AppState { db };
 
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)

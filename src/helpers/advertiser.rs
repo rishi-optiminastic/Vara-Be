@@ -41,8 +41,8 @@ pub async fn create_for_user(
     let id = helpers::cuid();
     let name = if project_name.is_empty() { "Untitled account" } else { project_name };
     let row = sqlx::query_as::<_, Advertiser>(
-        r#"INSERT INTO advertiser (id, "userId", "projectName", "contractAddrs", "createdAt", "updatedAt")
-           VALUES ($1, $2, $3, '{}', NOW(), NOW())
+        r#"INSERT INTO advertiser (id, "userId", "projectName", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, NOW(), NOW())
            RETURNING *"#,
     )
     .bind(&id)

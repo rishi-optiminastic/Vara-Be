@@ -28,10 +28,14 @@ just ci       # fmt-check + clippy + test (run before pushing)
 | `BIND_ADDR` | Default `127.0.0.1:8000`. Use `0.0.0.0:8000` in containers |
 | `RUST_LOG` | tracing filter, e.g. `info,sqlx=warn` |
 | `LOG_FORMAT` | `json` for prod log aggregation, anything else = pretty |
-| `WALLET_DEPOSIT_RECEIVER_SEPOLIA` | Optional. Required only for `/api/wallet/deposits` |
-| `SEPOLIA_RPC_URL` | Optional, defaults to a public Sepolia RPC |
 
 See [`.env.example`](./.env.example) for the canonical template.
+
+## Money
+
+Every stored amount is INR micros (`BIGINT`, 1 ₹ = 1,000,000 micros). Request bodies take
+rupees as decimals in `*Inr` fields (e.g. `budgetInr`, `bidInr`); responses return the raw
+`*Micros` integers.
 
 ## Endpoints
 
@@ -45,15 +49,13 @@ See [`.env.example`](./.env.example) for the canonical template.
 | `/api/campaigns/:id/targeting` | PUT | advertiser | upsert |
 | `/api/ad-groups` `[/:id]` | CRUD | advertiser | |
 | `/api/creatives` `[/:id]` | POST/DELETE | advertiser | |
-| `/api/segments` | GET | advertiser | |
 | `/api/onboarding` | POST | advertiser | |
 | `/api/early-access` | POST | none | |
-| `/api/wallet` | GET | advertiser | |
-| `/api/wallet/deposits` | POST | advertiser | verifies USDC tx via Sepolia RPC |
+| `/api/wallet` | GET | advertiser | prepaid INR balance + recent transactions |
 | `/api/ssp/placements` `[/:id]` | CRUD | publisher | |
 | `/api/ssp/onboarding` | POST | session | |
-| `/api/ssp/payouts` | POST | publisher | withdraw |
-| `/api/ssp/payouts/address` | PATCH | publisher | |
+| `/api/ssp/payouts` | POST | publisher | request payout: `{ amountInr }` (min ₹500) → PENDING payout |
+| `/api/ssp/payouts/:id/confirm` | POST | publisher | optional `{ reference }` (bank/UPI ref) → CONFIRMED |
 | `/api/page/{dsp,ssp}/...` | GET | advertiser/publisher | aggregated payloads for fe Server Components |
 | `/api/me/{dsp,ssp}` | GET | advertiser/publisher | |
 
@@ -70,7 +72,7 @@ src/
 ├── entities.rs      # FromRow structs for every table
 ├── auth.rs          # session cookie → SessionCtx / AdvertiserCtx / PublisherCtx
 ├── routes.rs        # path → handler wiring
-├── helpers/         # get_or_create, sepolia, money, validation
+├── helpers/         # get_or_create, wallet escrow, money (INR micros), validation
 ├── dto/             # request bodies + validate()
 └── handlers/        # endpoint functions
 ```

@@ -11,8 +11,6 @@ use crate::{
     state::AppState,
 };
 
-pub const PAYOUT_NETWORK_FEE_USDC_CENTS: i32 = 50;
-
 pub async fn get_or_create(state: &AppState, publisher_id: &str) -> AppResult<PublisherWallet> {
     if let Some(existing) = sqlx::query_as::<_, PublisherWallet>(
         r#"SELECT * FROM publisher_wallet WHERE "publisherId" = $1"#,
@@ -92,8 +90,8 @@ pub async fn load_page_data(state: &AppState, publisher_id: &str) -> AppResult<P
 
     let agg_row = sqlx::query(
         r#"SELECT
-            COALESCE(SUM("grossUsdcCents"), 0)::bigint AS gross,
-            COALESCE(SUM("netUsdcCents"), 0)::bigint AS net,
+            COALESCE(SUM("grossMicros"), 0)::bigint AS gross,
+            COALESCE(SUM("netMicros"), 0)::bigint AS net,
             COALESCE(SUM(impressions), 0)::bigint AS impressions,
             COALESCE(SUM(clicks), 0)::bigint AS clicks
            FROM publisher_earning
@@ -105,8 +103,8 @@ pub async fn load_page_data(state: &AppState, publisher_id: &str) -> AppResult<P
     .await?;
 
     let earnings_30d = EarningsAggregate {
-        gross_usdc_cents: agg_row.try_get::<i64, _>("gross").unwrap_or(0),
-        net_usdc_cents: agg_row.try_get::<i64, _>("net").unwrap_or(0),
+        gross_micros: agg_row.try_get::<i64, _>("gross").unwrap_or(0),
+        net_micros: agg_row.try_get::<i64, _>("net").unwrap_or(0),
         impressions: agg_row.try_get::<i64, _>("impressions").unwrap_or(0),
         clicks: agg_row.try_get::<i64, _>("clicks").unwrap_or(0),
     };

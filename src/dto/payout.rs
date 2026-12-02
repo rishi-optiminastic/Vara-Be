@@ -1,52 +1,38 @@
 use serde::Deserialize;
 
 use crate::dto::ensure;
-use crate::enums::Chain;
 use crate::error::AppResult;
-use crate::helpers::validation::is_evm_or_solana;
+
+/// Smallest payout a publisher can request, in rupees.
+pub const MIN_PAYOUT_INR: f64 = 500.0;
 
 #[derive(Debug, Deserialize)]
 pub struct WithdrawInput {
-    #[serde(rename = "amountUsdcCents")]
-    pub amount_usdc_cents: i32,
-    pub chain: Chain,
-    #[serde(rename = "toAddress")]
-    pub to_address: String,
+    #[serde(rename = "amountInr")]
+    pub amount_inr: f64,
 }
 
 impl WithdrawInput {
     pub fn validate(&self) -> AppResult<()> {
-        ensure(self.amount_usdc_cents > 0, "Amount must be positive")?;
-        ensure(is_evm_or_solana(self.to_address.trim()), "Enter a valid wallet address")?;
+        ensure(self.amount_inr.is_finite(), "Amount must be a number")?;
+        ensure(self.amount_inr >= MIN_PAYOUT_INR, "Minimum payout is ₹500")?;
         Ok(())
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct PayoutAddressInput {
-    #[serde(rename = "payoutAddress")]
-    pub payout_address: String,
-    #[serde(rename = "payoutChain")]
-    pub payout_chain: Chain,
-}
-
-impl PayoutAddressInput {
-    pub fn validate(&self) -> AppResult<()> {
-        ensure(is_evm_or_solana(self.payout_address.trim()), "Enter a valid wallet address")?;
-        Ok(())
-    }
-}
-
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Default, Deserialize)]
 pub struct ConfirmPayoutInput {
-    #[serde(rename = "txHash")]
-    pub tx_hash: String,
+    /// Bank / UPI transfer reference. Optional: an admin may confirm first and
+    /// back-fill the reference later.
+    #[serde(default)]
+    pub reference: Option<String>,
 }
 
 impl ConfirmPayoutInput {
     pub fn validate(&self) -> AppResult<()> {
-        let h = self.tx_hash.trim();
-        ensure(h.starts_with("0x") && h.len() == 66, "txHash must be 0x + 64 hex chars")?;
+        if let Some(r) = &self.reference {
+            ensure(r.trim().len() <= 128, "reference must be at most 128 chars")?;
+        }
         Ok(())
     }
 }
@@ -57,8 +43,8 @@ pub struct CreditEarningInput {
     pub publisher_id: String,
     #[serde(default, rename = "placementId")]
     pub placement_id: Option<String>,
-    #[serde(rename = "grossUsdcCents")]
-    pub gross_usdc_cents: i32,
+    #[serde(rename = "grossInr")]
+    pub gross_inr: f64,
     #[serde(default)]
     pub impressions: i64,
     #[serde(default)]
@@ -67,7 +53,10 @@ pub struct CreditEarningInput {
 
 impl CreditEarningInput {
     pub fn validate(&self) -> AppResult<()> {
-        ensure(self.gross_usdc_cents > 0, "Gross amount must be positive")?;
+        ensure(
+            self.gross_inr.is_finite() && self.gross_inr > 0.0,
+            "Gross amount must be positive",
+        )?;
         ensure(!self.publisher_id.trim().is_empty(), "publisherId required")?;
         Ok(())
     }

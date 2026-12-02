@@ -10,7 +10,7 @@ use crate::{
     dto::placement::{CreatePlacementInput, UpdatePlacementStatusInput},
     entities::Placement,
     error::{AppError, AppResult},
-    helpers,
+    helpers::{self, money::inr_to_micros},
     state::AppState,
 };
 
@@ -31,18 +31,17 @@ pub async fn create(
 ) -> AppResult<(StatusCode, Json<Value>)> {
     input.validate()?;
     let placement = sqlx::query_as::<_, Placement>(
-        r#"INSERT INTO placement (id, "publisherId", name, format, chains, status, width, height,
-            "floorPriceUsdcCents", "createdAt", "updatedAt")
-           VALUES ($1, $2, $3, $4, $5, 'LIVE', $6, $7, $8, NOW(), NOW()) RETURNING *"#,
+        r#"INSERT INTO placement (id, "publisherId", name, format, status, width, height,
+            "floorCpmMicros", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, 'LIVE', $5, $6, $7, NOW(), NOW()) RETURNING *"#,
     )
     .bind(helpers::cuid())
     .bind(&ctx.publisher.id)
     .bind(&input.name)
     .bind(input.format)
-    .bind(&input.chains)
     .bind(input.width)
     .bind(input.height)
-    .bind(input.floor_price_usdc_cents)
+    .bind(inr_to_micros(input.floor_cpm_inr))
     .fetch_one(&state.db)
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "placement": placement }))))

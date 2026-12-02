@@ -89,11 +89,11 @@ pub async fn create_file(
              (id, "advertiserId", "type", status,
               "fileUrl", "fileMimeType", "fileBytes",
               width, height, "durationMs", "aspectRatio",
-              "gatedByContract", "createdAt", "updatedAt")
+              "createdAt", "updatedAt")
            VALUES ($1, $2, $3, 'PENDING_REVIEW',
                    $4, $5, $6,
                    $7, $8, $9, $10,
-                   $11, NOW(), NOW())
+                   NOW(), NOW())
            RETURNING *"#,
     )
     .bind(helpers::cuid())
@@ -106,7 +106,6 @@ pub async fn create_file(
     .bind(input.height)
     .bind(input.duration_ms)
     .bind(input.aspect_ratio.as_deref())
-    .bind(input.gated_by_contract.as_deref())
     .fetch_one(&state.db)
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "asset": asset }))))

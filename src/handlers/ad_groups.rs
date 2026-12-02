@@ -10,7 +10,7 @@ use crate::{
     dto::ad_group::{CreateAdGroupInput, UpdateAdGroupInput},
     entities::{AdGroup, AdGroupTargeting, Campaign},
     error::{AppError, AppResult},
-    helpers::{self, money::usd_to_cents},
+    helpers::{self, money::inr_to_micros},
     state::AppState,
 };
 
@@ -100,8 +100,8 @@ pub async fn create(
     let id = helpers::cuid();
     let mut tx = state.db.begin().await?;
     let group = sqlx::query_as::<_, AdGroup>(
-        r#"INSERT INTO ad_group (id, "campaignId", name, status, "bidUsdCents", "pricingModel", "bidStrategy",
-            "dailyCapUsdCents", "startDate", "endDate", "createdAt", "updatedAt")
+        r#"INSERT INTO ad_group (id, "campaignId", name, status, "bidMicros", "pricingModel", "bidStrategy",
+            "dailyCapMicros", "startDate", "endDate", "createdAt", "updatedAt")
            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
            RETURNING *"#,
     )
@@ -109,21 +109,20 @@ pub async fn create(
     .bind(&input.campaign_id)
     .bind(&input.name)
     .bind(input.status)
-    .bind(usd_to_cents(input.bid_usd))
+    .bind(inr_to_micros(input.bid_inr))
     .bind(input.pricing_model)
     .bind(input.bid_strategy)
-    .bind(input.daily_cap_usd.map(usd_to_cents))
+    .bind(input.daily_cap_inr.map(inr_to_micros))
     .bind(input.start_date.map(|d| d.naive_utc()))
     .bind(input.end_date.map(|d| d.naive_utc()))
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query(
-        r#"INSERT INTO ad_group_targeting (id, "adGroupId", chains, geos, "deviceTypes", "segmentIds", "holdsAnyContract", "excludesContracts")
-           VALUES ($1, $2, $3, $4, $5, '{}', '{}', '{}')"#,
+        r#"INSERT INTO ad_group_targeting (id, "adGroupId", geos, "deviceTypes")
+           VALUES ($1, $2, $3, $4)"#,
     )
     .bind(helpers::cuid())
     .bind(&group.id)
-    .bind(&input.chains)
     .bind(&input.geos)
     .bind(&input.device_types)
     .execute(&mut *tx)
@@ -149,15 +148,16 @@ pub async fn update(
     Path(id): Path<String>,
     Json(input): Json<UpdateAdGroupInput>,
 ) -> AppResult<Json<Value>> {
+    input.validate()?;
     find_owned(&state, &id, &ctx.advertiser.id).await?;
     let group = sqlx::query_as::<_, AdGroup>(
         r#"UPDATE ad_group SET
             name = COALESCE($2, name),
             status = COALESCE($3, status),
-            "bidUsdCents" = COALESCE($4, "bidUsdCents"),
+            "bidMicros" = COALESCE($4, "bidMicros"),
             "pricingModel" = COALESCE($5, "pricingModel"),
             "bidStrategy" = COALESCE($6, "bidStrategy"),
-            "dailyCapUsdCents" = COALESCE($7, "dailyCapUsdCents"),
+            "dailyCapMicros" = COALESCE($7, "dailyCapMicros"),
             "startDate" = COALESCE($8, "startDate"),
             "endDate" = COALESCE($9, "endDate"),
             "updatedAt" = NOW()
@@ -166,10 +166,10 @@ pub async fn update(
     .bind(&id)
     .bind(&input.name)
     .bind(input.status)
-    .bind(input.bid_usd.map(usd_to_cents))
+    .bind(input.bid_inr.map(inr_to_micros))
     .bind(input.pricing_model)
     .bind(input.bid_strategy)
-    .bind(input.daily_cap_usd.map(usd_to_cents))
+    .bind(input.daily_cap_inr.map(inr_to_micros))
     .bind(input.start_date.map(|d| d.naive_utc()))
     .bind(input.end_date.map(|d| d.naive_utc()))
     .fetch_one(&state.db)

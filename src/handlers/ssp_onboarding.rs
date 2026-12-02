@@ -2,12 +2,8 @@ use axum::{extract::State, Json};
 use serde_json::{json, Value};
 
 use crate::{
-    auth::PublisherCtx,
-    dto::onboarding::SspOnboardingInput,
-    entities::{Publisher, PublisherWallet},
-    error::AppResult,
-    helpers::publisher_wallet,
-    state::AppState,
+    auth::PublisherCtx, dto::onboarding::SspOnboardingInput, entities::Publisher, error::AppResult,
+    helpers::publisher_wallet, state::AppState,
 };
 
 pub async fn submit(
@@ -34,19 +30,6 @@ pub async fn submit(
     .await?;
 
     let wallet = publisher_wallet::get_or_create(&state, &publisher.id).await?;
-    let wallet = sqlx::query_as::<_, PublisherWallet>(
-        r#"UPDATE publisher_wallet SET
-            "payoutAddress" = $2,
-            "payoutChain"   = $3,
-            "updatedAt"     = NOW()
-           WHERE id = $1
-           RETURNING *"#,
-    )
-    .bind(&wallet.id)
-    .bind(input.payout_wallet_address.trim())
-    .bind(input.payout_chain)
-    .fetch_one(&state.db)
-    .await?;
 
     Ok(Json(json!({ "publisher": publisher, "wallet": wallet })))
 }

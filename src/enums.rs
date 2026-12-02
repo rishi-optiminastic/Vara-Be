@@ -88,22 +88,18 @@ macro_rules! pg_enum {
     };
 }
 
-pg_enum!(Chain, "Chain", "\"Chain\"", "_Chain", "\"_Chain\"", [
-    Ethereum => "ETHEREUM",
-    Polygon => "POLYGON",
-    Solana => "SOLANA",
-    Base => "BASE",
-    Arbitrum => "ARBITRUM",
-    Optimism => "OPTIMISM",
-    Bsc => "BSC",
-    Avalanche => "AVALANCHE",
-]);
-
 pg_enum!(Vertical, "Vertical", "\"Vertical\"", "_Vertical", "\"_Vertical\"", [
-    TokenLaunch => "TOKEN_LAUNCH",
-    NftDrop => "NFT_DROP",
-    Defi => "DEFI",
-    DappGrowth => "DAPP_GROWTH",
+    Ecommerce => "ECOMMERCE",
+    Finance => "FINANCE",
+    Education => "EDUCATION",
+    Technology => "TECHNOLOGY",
+    Gaming => "GAMING",
+    Entertainment => "ENTERTAINMENT",
+    Travel => "TRAVEL",
+    Health => "HEALTH",
+    RealEstate => "REAL_ESTATE",
+    Automotive => "AUTOMOTIVE",
+    Food => "FOOD",
     Other => "OTHER",
 ]);
 
@@ -116,9 +112,8 @@ pg_enum!(CampaignStatus, "CampaignStatus", "\"CampaignStatus\"", "_CampaignStatu
 
 pg_enum!(Objective, "Objective", "\"Objective\"", "_Objective", "\"_Objective\"", [
     Awareness => "AWARENESS",
-    WalletConnects => "WALLET_CONNECTS",
-    OnChainConversion => "ON_CHAIN_CONVERSION",
-    TokenHolders => "TOKEN_HOLDERS",
+    Traffic => "TRAFFIC",
+    Conversions => "CONVERSIONS",
 ]);
 
 pg_enum!(PricingModel, "PricingModel", "\"PricingModel\"", "_PricingModel", "\"_PricingModel\"", [
@@ -155,19 +150,7 @@ pg_enum!(DeviceType, "DeviceType", "\"DeviceType\"", "_DeviceType", "\"_DeviceTy
 pg_enum!(AttrEventType, "AttrEventType", "\"AttrEventType\"", "_AttrEventType", "\"_AttrEventType\"", [
     Impression => "IMPRESSION",
     Click => "CLICK",
-    WalletConnect => "WALLET_CONNECT",
-    OnChainConv => "ON_CHAIN_CONV",
-]);
-
-pg_enum!(DepositNetwork, "DepositNetwork", "\"DepositNetwork\"", "_DepositNetwork", "\"_DepositNetwork\"", [
-    Mainnet => "MAINNET",
-    Sepolia => "SEPOLIA",
-]);
-
-pg_enum!(DepositStatus, "DepositStatus", "\"DepositStatus\"", "_DepositStatus", "\"_DepositStatus\"", [
-    Pending => "PENDING",
-    Confirmed => "CONFIRMED",
-    Failed => "FAILED",
+    Conversion => "CONVERSION",
 ]);
 
 pg_enum!(WalletTxType, "WalletTxType", "\"WalletTxType\"", "_WalletTxType", "\"_WalletTxType\"", [
@@ -193,15 +176,19 @@ pg_enum!(AdFormat, "AdFormat", "\"AdFormat\"", "_AdFormat", "\"_AdFormat\"", [
     Banner => "BANNER",
     Native => "NATIVE",
     Interstitial => "INTERSTITIAL",
-    WalletContextual => "WALLET_CONTEXTUAL",
     Video => "VIDEO",
 ]);
 
 pg_enum!(InventoryCategory, "InventoryCategory", "\"InventoryCategory\"", "_InventoryCategory", "\"_InventoryCategory\"", [
-    Defi => "DEFI",
-    Nft => "NFT",
-    Gaming => "GAMING",
     News => "NEWS",
+    Entertainment => "ENTERTAINMENT",
+    Gaming => "GAMING",
+    Finance => "FINANCE",
+    Technology => "TECHNOLOGY",
+    Education => "EDUCATION",
+    Sports => "SPORTS",
+    Lifestyle => "LIFESTYLE",
+    Shopping => "SHOPPING",
     Social => "SOCIAL",
     Tools => "TOOLS",
     Other => "OTHER",
@@ -239,9 +226,6 @@ pg_enum!(AdType, "AdType", "\"AdType\"", "_AdType", "\"_AdType\"", [
     AppInstall => "APP_INSTALL",
     Interstitial => "INTERSTITIAL",
     Html5 => "HTML5",
-    WalletContextual => "WALLET_CONTEXTUAL",
-    TokenGated => "TOKEN_GATED",
-    CatalogNft => "CATALOG_NFT",
 ]);
 
 pg_enum!(AdStatus, "AdStatus", "\"AdStatus\"", "_AdStatus", "\"_AdStatus\"", [

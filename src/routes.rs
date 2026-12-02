@@ -11,6 +11,8 @@ pub fn build() -> Router<AppState> {
         // as a back-compat alias of liveness.
         .route("/", get(handlers::health::liveness))
         .route("/health", get(handlers::health::liveness))
+        // Session probe used by the Next.js server components.
+        .route("/api/auth/session", get(handlers::auth_session::get))
         // Advertiser accounts (multi-account-under-one-login switcher)
         .route(
             "/api/advertisers",
@@ -50,15 +52,12 @@ pub fn build() -> Router<AppState> {
             "/api/ads/:id",
             get(handlers::ads::get).patch(handlers::ads::update).delete(handlers::ads::delete_ad),
         )
-        // Segments
-        .route("/api/segments", get(handlers::segments::list))
         // Onboarding (DSP)
         .route("/api/onboarding", post(handlers::onboarding::submit))
         // Early access
         .route("/api/early-access", post(handlers::early_access::submit))
         // Wallet
         .route("/api/wallet", get(handlers::wallet::get))
-        .route("/api/wallet/deposits", post(handlers::wallet::create_deposit))
         // SSP
         .route(
             "/api/ssp/placements",
@@ -70,7 +69,6 @@ pub fn build() -> Router<AppState> {
         )
         .route("/api/ssp/onboarding", post(handlers::ssp_onboarding::submit))
         .route("/api/ssp/payouts", post(handlers::ssp_payouts::withdraw))
-        .route("/api/ssp/payouts/address", patch(handlers::ssp_payouts::update_address))
         .route("/api/ssp/payouts/:id/confirm", post(handlers::ssp_payouts::confirm))
         .route("/api/ssp/statements/finalize", post(handlers::ssp_payouts::finalize_statement))
         .route("/api/ssp/earnings/credit", post(handlers::ssp_payouts::credit_earning))

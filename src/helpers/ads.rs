@@ -40,10 +40,6 @@ pub fn spec(ad_type: AdType) -> RoleSpec {
         AdType::AppInstall => {
             &[PrimaryImage, SquareImage, Logo, Headline1, Description1, Cta]
         }
-        AdType::WalletContextual | AdType::TokenGated => {
-            &[PrimaryImage, Headline1, Description1, Cta, Logo]
-        }
-        AdType::CatalogNft => &[PrimaryImage, SquareImage, Logo, Headline1, Description1, Cta],
     };
     RoleSpec { allowed_roles: allowed }
 }
@@ -89,9 +85,5 @@ pub fn meets_minimum_mix(ad_type: AdType, roles: &[AssetRole]) -> bool {
         AdType::AppInstall => {
             count(PrimaryImage) >= 1 && headline_count >= 1 && description_count >= 1
         }
-        AdType::WalletContextual | AdType::TokenGated => {
-            count(PrimaryImage) >= 1 && headline_count >= 1
-        }
-        AdType::CatalogNft => count(PrimaryImage) >= 1 && headline_count >= 1,
     }
 }

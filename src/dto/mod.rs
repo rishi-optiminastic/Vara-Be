@@ -3,7 +3,6 @@ pub mod ad_group;
 pub mod asset;
 pub mod campaign;
 pub mod creative;
-pub mod deposit;
 pub mod early_access;
 pub mod onboarding;
 pub mod payout;

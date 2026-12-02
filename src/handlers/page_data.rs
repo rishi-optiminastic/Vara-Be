@@ -33,10 +33,10 @@ pub async fn dsp_dashboard(
 
     let agg = sqlx::query(
         r#"SELECT
-            COALESCE(SUM(m."spendUsdCents"), 0)::bigint AS spend,
+            COALESCE(SUM(m."spendMicros"), 0)::bigint AS spend,
             COALESCE(SUM(m.impressions), 0)::bigint AS impressions,
             COALESCE(SUM(m.clicks), 0)::bigint AS clicks,
-            COALESCE(SUM(m."walletConnects"), 0)::bigint AS wallet_connects
+            COALESCE(SUM(m.conversions), 0)::bigint AS conversions
            FROM metric_daily m
            JOIN campaign c ON c.id = m."campaignId"
            WHERE c."advertiserId" = $1 AND m."date" >= $2"#,
@@ -85,10 +85,10 @@ pub async fn dsp_dashboard(
     Ok(Json(json!({
         "advertiser": ctx.advertiser,
         "agg": {
-            "spendUsdCents": agg.try_get::<i64, _>("spend").unwrap_or(0),
+            "spendMicros": agg.try_get::<i64, _>("spend").unwrap_or(0),
             "impressions": agg.try_get::<i64, _>("impressions").unwrap_or(0),
             "clicks": agg.try_get::<i64, _>("clicks").unwrap_or(0),
-            "walletConnects": agg.try_get::<i64, _>("wallet_connects").unwrap_or(0),
+            "conversions": agg.try_get::<i64, _>("conversions").unwrap_or(0),
         },
         "activeCount": active_count,
         "recent": recent_payload,
@@ -104,7 +104,6 @@ pub async fn dsp_wallet_page(
     Ok(Json(json!({
         "wallet": data.wallet,
         "transactions": data.transactions,
-        "depositAddress": state.config.wallet_deposit_receiver_sepolia,
     })))
 }
 
@@ -133,7 +132,7 @@ pub async fn ssp_dashboard(
 
     let agg = sqlx::query(
         r#"SELECT
-            COALESCE(SUM("netUsdcCents"), 0)::bigint AS net,
+            COALESCE(SUM("netMicros"), 0)::bigint AS net,
             COALESCE(SUM(impressions), 0)::bigint AS impressions,
             COALESCE(SUM(clicks), 0)::bigint AS clicks
            FROM publisher_earning
@@ -150,7 +149,7 @@ pub async fn ssp_dashboard(
         "placements": placements,
         "recentPayouts": recent_payouts,
         "earnings30d": {
-            "netUsdcCents": agg.try_get::<i64, _>("net").unwrap_or(0),
+            "netMicros": agg.try_get::<i64, _>("net").unwrap_or(0),
             "impressions": agg.try_get::<i64, _>("impressions").unwrap_or(0),
             "clicks": agg.try_get::<i64, _>("clicks").unwrap_or(0),
         },

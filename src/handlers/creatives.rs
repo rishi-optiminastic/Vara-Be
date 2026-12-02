@@ -31,8 +31,8 @@ pub async fn create(
     }
     let dims = format_dims(input.format);
     let creative = sqlx::query_as::<_, Creative>(
-        r#"INSERT INTO creative (id, "campaignId", name, format, width, height, "assetUrl", "clickUrl", "walletConnectCta", "createdAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW()) RETURNING *"#,
+        r#"INSERT INTO creative (id, "campaignId", name, format, width, height, "assetUrl", "clickUrl", "createdAt")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) RETURNING *"#,
     )
     .bind(helpers::cuid())
     .bind(&input.campaign_id)
@@ -42,7 +42,6 @@ pub async fn create(
     .bind(dims.height)
     .bind(&input.asset_url)
     .bind(&input.click_url)
-    .bind(input.wallet_connect_cta)
     .fetch_one(&state.db)
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "creative": creative }))))

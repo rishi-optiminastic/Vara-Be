@@ -5,6 +5,33 @@ use crate::dto::ensure;
 use crate::enums::*;
 use crate::error::AppResult;
 
+/// INR validation ranges (rupees) for campaign and ad-group money inputs.
+pub const MIN_BUDGET_INR: f64 = 500.0;
+pub const MAX_BUDGET_INR: f64 = 100_000_000.0;
+pub const MIN_BID_INR: f64 = 1.0;
+pub const MAX_BID_INR: f64 = 10_000.0;
+pub const MIN_DAILY_CAP_INR: f64 = 100.0;
+
+pub fn validate_budget_inr(v: f64) -> AppResult<()> {
+    ensure(
+        v.is_finite() && (MIN_BUDGET_INR..=MAX_BUDGET_INR).contains(&v),
+        "Budget must be ₹500 – ₹10,00,00,000",
+    )
+}
+
+pub fn validate_bid_inr(v: f64) -> AppResult<()> {
+    ensure(v.is_finite() && (MIN_BID_INR..=MAX_BID_INR).contains(&v), "Bid must be ₹1 – ₹10,000")
+}
+
+pub fn validate_daily_cap_inr(v: Option<f64>) -> AppResult<()> {
+    match v {
+        Some(cap) => {
+            ensure(cap.is_finite() && cap >= MIN_DAILY_CAP_INR, "Daily cap must be at least ₹100")
+        }
+        None => Ok(()),
+    }
+}
+
 #[derive(Debug, Deserialize)]
 pub struct AdDraft {
     pub name: String,
@@ -13,8 +40,6 @@ pub struct AdDraft {
     pub click_url: String,
     #[serde(rename = "assetUrl")]
     pub asset_url: String,
-    #[serde(rename = "walletConnectCta", default)]
-    pub wallet_connect_cta: bool,
 }
 
 fn default_status() -> CampaignStatus {
@@ -45,14 +70,14 @@ pub struct CreateCampaignWizardInput {
     pub bid_strategy: BidStrategy,
     #[serde(default = "default_pacing")]
     pub pacing: Pacing,
-    #[serde(rename = "budgetUsd")]
-    pub budget_usd: f64,
-    #[serde(default, rename = "dailyCapUsd")]
-    pub daily_cap_usd: Option<f64>,
-    #[serde(rename = "bidUsd")]
-    pub bid_usd: f64,
-    #[serde(default, rename = "frequencyCapPerWallet")]
-    pub frequency_cap_per_wallet: Option<i32>,
+    #[serde(rename = "budgetInr")]
+    pub budget_inr: f64,
+    #[serde(default, rename = "dailyCapInr")]
+    pub daily_cap_inr: Option<f64>,
+    #[serde(rename = "bidInr")]
+    pub bid_inr: f64,
+    #[serde(default, rename = "frequencyCapPerUser")]
+    pub frequency_cap_per_user: Option<i32>,
     #[serde(default, rename = "frequencyCapHours")]
     pub frequency_cap_hours: Option<i32>,
     #[serde(rename = "startDate")]
@@ -61,8 +86,6 @@ pub struct CreateCampaignWizardInput {
     pub end_date: Option<DateTime<Utc>>,
     #[serde(default, rename = "brandSafetyKeywords")]
     pub brand_safety_keywords: Vec<String>,
-    #[serde(default)]
-    pub chains: Vec<Chain>,
     #[serde(default)]
     pub geos: Vec<String>,
     #[serde(default, rename = "deviceTypes")]
@@ -74,8 +97,9 @@ pub struct CreateCampaignWizardInput {
 impl CreateCampaignWizardInput {
     pub fn validate(&self) -> AppResult<()> {
         ensure(self.name.len() >= 2 && self.name.len() <= 120, "Name must be 2–120 chars")?;
-        ensure(self.budget_usd >= 10.0 && self.budget_usd <= 10_000_000.0, "Budget out of range")?;
-        ensure(self.bid_usd >= 0.1 && self.bid_usd <= 1000.0, "Bid out of range")?;
+        validate_budget_inr(self.budget_inr)?;
+        validate_bid_inr(self.bid_inr)?;
+        validate_daily_cap_inr(self.daily_cap_inr)?;
         if let Some(end) = self.end_date {
             ensure(end > self.start_date, "End date must be after start date")?;
         }
@@ -103,26 +127,96 @@ pub struct UpdateCampaignInput {
     pub bid_strategy: Option<BidStrategy>,
     #[serde(default)]
     pub pacing: Option<Pacing>,
-    #[serde(default, rename = "budgetUsd")]
-    pub budget_usd: Option<f64>,
-    #[serde(default, rename = "dailyCapUsd")]
-    pub daily_cap_usd: Option<f64>,
-    #[serde(default, rename = "bidUsd")]
-    pub bid_usd: Option<f64>,
-    #[serde(default, rename = "frequencyCapPerWallet")]
-    pub frequency_cap_per_wallet: Option<i32>,
+    #[serde(default, rename = "budgetInr")]
+    pub budget_inr: Option<f64>,
+    #[serde(default, rename = "dailyCapInr")]
+    pub daily_cap_inr: Option<f64>,
+    #[serde(default, rename = "bidInr")]
+    pub bid_inr: Option<f64>,
+    #[serde(default, rename = "frequencyCapPerUser")]
+    pub frequency_cap_per_user: Option<i32>,
     #[serde(default, rename = "frequencyCapHours")]
     pub frequency_cap_hours: Option<i32>,
     #[serde(default, rename = "startDate")]
     pub start_date: Option<DateTime<Utc>>,
     #[serde(default, rename = "endDate")]
     pub end_date: Option<DateTime<Utc>>,
-    #[serde(default, rename = "conversionContract")]
-    pub conversion_contract: Option<String>,
-    #[serde(default, rename = "conversionEvent")]
-    pub conversion_event: Option<String>,
     #[serde(default, rename = "conversionWindowDays")]
     pub conversion_window_days: Option<i32>,
     #[serde(default, rename = "brandSafetyKeywords")]
     pub brand_safety_keywords: Option<Vec<String>>,
+}
+
+impl UpdateCampaignInput {
+    pub fn validate(&self) -> AppResult<()> {
+        if let Some(b) = self.budget_inr {
+            validate_budget_inr(b)?;
+        }
+        if let Some(b) = self.bid_inr {
+            validate_bid_inr(b)?;
+        }
+        validate_daily_cap_inr(self.daily_cap_inr)?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn wizard(budget_inr: f64, bid_inr: f64) -> CreateCampaignWizardInput {
+        let body = serde_json::json!({
+            "name": "Diwali sale",
+            "vertical": "ECOMMERCE",
+            "objective": "TRAFFIC",
+            "budgetInr": budget_inr,
+            "bidInr": bid_inr,
+            "startDate": "2026-12-01T00:00:00Z",
+        });
+        match serde_json::from_value(body) {
+            Ok(v) => v,
+            Err(e) => panic!("wizard fixture should deserialize: {e}"),
+        }
+    }
+
+    #[test]
+    fn valid_inr_campaign_passes() {
+        assert!(wizard(5_000.0, 150.0).validate().is_ok());
+        assert!(wizard(MIN_BUDGET_INR, MIN_BID_INR).validate().is_ok());
+        assert!(wizard(MAX_BUDGET_INR, MAX_BID_INR).validate().is_ok());
+    }
+
+    #[test]
+    fn budget_out_of_range_is_rejected() {
+        assert!(wizard(499.99, 150.0).validate().is_err());
+        assert!(wizard(MAX_BUDGET_INR + 1.0, 150.0).validate().is_err());
+    }
+
+    #[test]
+    fn bid_out_of_range_is_rejected() {
+        assert!(wizard(5_000.0, 0.5).validate().is_err());
+        assert!(wizard(5_000.0, MAX_BID_INR + 0.01).validate().is_err());
+    }
+
+    #[test]
+    fn daily_cap_must_be_at_least_100_inr() {
+        let mut w = wizard(5_000.0, 150.0);
+        w.daily_cap_inr = Some(99.0);
+        assert!(w.validate().is_err());
+        w.daily_cap_inr = Some(100.0);
+        assert!(w.validate().is_ok());
+    }
+
+    #[test]
+    fn legacy_usd_fields_are_not_accepted() {
+        let body = serde_json::json!({
+            "name": "Old client",
+            "vertical": "OTHER",
+            "objective": "AWARENESS",
+            "budgetUsd": 100.0,
+            "bidUsd": 2.0,
+            "startDate": "2026-12-01T00:00:00Z",
+        });
+        assert!(serde_json::from_value::<CreateCampaignWizardInput>(body).is_err());
+    }
 }

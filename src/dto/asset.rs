@@ -66,8 +66,6 @@ pub struct CreateFileAssetInput {
     pub duration_ms: Option<i32>,
     #[serde(default, rename = "aspectRatio")]
     pub aspect_ratio: Option<String>,
-    #[serde(default, rename = "gatedByContract")]
-    pub gated_by_contract: Option<String>,
 }
 
 impl CreateFileAssetInput {

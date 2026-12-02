@@ -9,14 +9,11 @@ use sqlx::Row;
 
 use crate::{
     auth::{PublisherCtx, SessionCtx},
-    dto::payout::{ConfirmPayoutInput, CreditEarningInput, PayoutAddressInput, WithdrawInput},
+    dto::payout::{ConfirmPayoutInput, CreditEarningInput, WithdrawInput},
     entities::{Payout, PublisherStatement, PublisherWallet},
-    enums::{DepositNetwork, EarningStatus, PayoutStatus, StatementStatus},
+    enums::{EarningStatus, PayoutStatus, StatementStatus},
     error::{AppError, AppResult},
-    helpers::{
-        self,
-        publisher_wallet::{get_or_create, PAYOUT_NETWORK_FEE_USDC_CENTS},
-    },
+    helpers::{self, money::inr_to_micros, publisher_wallet::get_or_create},
     state::AppState,
 };
 
@@ -26,12 +23,10 @@ pub async fn withdraw(
     Json(input): Json<WithdrawInput>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     input.validate()?;
+    let amount_micros = inr_to_micros(input.amount_inr);
     let wallet = get_or_create(&state, &ctx.publisher.id).await?;
 
-    if input.amount_usdc_cents <= PAYOUT_NETWORK_FEE_USDC_CENTS {
-        return Err(AppError::Validation("Amount must exceed network fee".into()));
-    }
-    if input.amount_usdc_cents > wallet.available_usdc_cents {
+    if amount_micros > wallet.available_micros {
         return Err(AppError::Validation("Insufficient balance".into()));
     }
 
@@ -42,35 +37,33 @@ pub async fn withdraw(
     .bind(&wallet.id)
     .fetch_one(&mut *tx)
     .await?;
-    if input.amount_usdc_cents > fresh.available_usdc_cents {
+    if amount_micros > fresh.available_micros {
         return Err(AppError::Validation("Insufficient balance".into()));
     }
 
+    // Bank / UPI payouts are queued as PENDING; the transfer reference is
+    // recorded when the payout is confirmed.
     let payout = sqlx::query_as::<_, Payout>(
-        r#"INSERT INTO payout (id, "publisherWalletId", chain, network, "amountUsdcCents",
-            "feeUsdcCents", "toAddress", status, "initiatedAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) RETURNING *"#,
+        r#"INSERT INTO payout (id, "publisherWalletId", "amountMicros", "feeMicros", status,
+            "initiatedAt")
+           VALUES ($1, $2, $3, 0, $4, NOW()) RETURNING *"#,
     )
     .bind(helpers::cuid())
     .bind(&wallet.id)
-    .bind(input.chain)
-    .bind(DepositNetwork::Sepolia)
-    .bind(input.amount_usdc_cents)
-    .bind(PAYOUT_NETWORK_FEE_USDC_CENTS)
-    .bind(&input.to_address)
-    .bind(PayoutStatus::Submitted)
+    .bind(amount_micros)
+    .bind(PayoutStatus::Pending)
     .fetch_one(&mut *tx)
     .await?;
 
     sqlx::query(
         r#"UPDATE publisher_wallet SET
-            "availableUsdcCents" = "availableUsdcCents" - $2,
-            "lifetimePaidUsdcCents" = "lifetimePaidUsdcCents" + $2,
+            "availableMicros" = "availableMicros" - $2,
+            "lifetimePaidMicros" = "lifetimePaidMicros" + $2,
             "updatedAt" = NOW()
            WHERE id = $1"#,
     )
     .bind(&wallet.id)
-    .bind(input.amount_usdc_cents)
+    .bind(amount_micros)
     .execute(&mut *tx)
     .await?;
 
@@ -78,61 +71,52 @@ pub async fn withdraw(
     Ok((StatusCode::CREATED, Json(json!({ "payout": payout }))))
 }
 
-pub async fn update_address(
-    State(state): State<AppState>,
-    ctx: PublisherCtx,
-    Json(input): Json<PayoutAddressInput>,
-) -> AppResult<Json<Value>> {
-    input.validate()?;
-    let existing = get_or_create(&state, &ctx.publisher.id).await?;
-    let wallet = sqlx::query_as::<_, PublisherWallet>(
-        r#"UPDATE publisher_wallet SET
-            "payoutAddress" = $2,
-            "payoutChain" = $3,
-            "updatedAt" = NOW()
-           WHERE id = $1 RETURNING *"#,
-    )
-    .bind(&existing.id)
-    .bind(&input.payout_address)
-    .bind(input.payout_chain)
-    .fetch_one(&state.db)
-    .await?;
-    Ok(Json(json!({ "wallet": wallet })))
-}
-
-/// Confirms a SUBMITTED payout by recording the on-chain tx hash and moving
-/// it to CONFIRMED. Called by an admin tool or future indexer.
+/// Confirms a PENDING or SUBMITTED payout, moving it to CONFIRMED. If the body
+/// carries a bank / UPI `reference` it is recorded; otherwise any existing
+/// reference is kept. Called by an admin tool once the transfer is sent.
 pub async fn confirm(
     State(state): State<AppState>,
     ctx: PublisherCtx,
     Path(id): Path<String>,
-    Json(input): Json<ConfirmPayoutInput>,
+    input: Option<Json<ConfirmPayoutInput>>,
 ) -> AppResult<Json<Value>> {
+    let input = input.map(|Json(i)| i).unwrap_or_default();
     input.validate()?;
+    let reference =
+        input.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
     let wallet = get_or_create(&state, &ctx.publisher.id).await?;
     let payout = sqlx::query_as::<_, Payout>(
         r#"UPDATE payout SET
             status      = $3,
-            "txHash"    = $4,
+            reference   = COALESCE($4, reference),
             "settledAt" = NOW()
-           WHERE id = $1 AND "publisherWalletId" = $2 AND status = $5
+           WHERE id = $1 AND "publisherWalletId" = $2 AND status IN ($5, $6)
            RETURNING *"#,
     )
     .bind(&id)
     .bind(&wallet.id)
     .bind(PayoutStatus::Confirmed)
-    .bind(input.tx_hash.trim())
+    .bind(reference)
+    .bind(PayoutStatus::Pending)
     .bind(PayoutStatus::Submitted)
     .fetch_optional(&state.db)
-    .await?
+    .await
+    .map_err(|e| match &e {
+        // `payout.reference` is unique: the same bank/UPI reference can't
+        // settle two payouts.
+        sqlx::Error::Database(db) if db.is_unique_violation() => {
+            AppError::Conflict("This payout reference is already recorded".into())
+        }
+        _ => AppError::from(e),
+    })?
     .ok_or(AppError::NotFound)?;
     Ok(Json(json!({ "payout": payout })))
 }
 
 /// Closes the books for the current period: rolls every unassigned PENDING
 /// or CLEARED earning into a new FINALIZED statement, marks the earnings
-/// CLEARED + linked, and moves the net amount from `pendingUsdcCents` into
-/// `availableUsdcCents` so the publisher can withdraw it.
+/// CLEARED + linked, and moves the net amount from `pendingMicros` into
+/// `availableMicros` so the publisher can withdraw it.
 pub async fn finalize_statement(
     State(state): State<AppState>,
     ctx: PublisherCtx,
@@ -147,9 +131,9 @@ pub async fn finalize_statement(
              COALESCE(MAX(date), $2)::date  AS period_end,
              COALESCE(SUM(impressions), 0)::int     AS impressions,
              COALESCE(SUM(clicks), 0)::int          AS clicks,
-             COALESCE(SUM("grossUsdcCents"), 0)::int AS gross,
-             COALESCE(SUM("feeUsdcCents"), 0)::int   AS fee,
-             COALESCE(SUM("netUsdcCents"), 0)::int   AS net,
+             COALESCE(SUM("grossMicros"), 0)::bigint AS gross,
+             COALESCE(SUM("feeMicros"), 0)::bigint   AS fee,
+             COALESCE(SUM("netMicros"), 0)::bigint   AS net,
              COUNT(*)::int                           AS n
            FROM publisher_earning
            WHERE "publisherWalletId" = $1
@@ -172,14 +156,14 @@ pub async fn finalize_statement(
     let period_end: NaiveDate = agg.try_get("period_end")?;
     let impressions: i32 = agg.try_get("impressions").unwrap_or(0);
     let clicks: i32 = agg.try_get("clicks").unwrap_or(0);
-    let gross: i32 = agg.try_get("gross").unwrap_or(0);
-    let fee: i32 = agg.try_get("fee").unwrap_or(0);
-    let net: i32 = agg.try_get("net").unwrap_or(0);
+    let gross: i64 = agg.try_get("gross").unwrap_or(0);
+    let fee: i64 = agg.try_get("fee").unwrap_or(0);
+    let net: i64 = agg.try_get("net").unwrap_or(0);
 
     let statement = sqlx::query_as::<_, PublisherStatement>(
         r#"INSERT INTO publisher_statement (
             id, "publisherWalletId", "periodStart", "periodEnd",
-            impressions, clicks, "grossUsdcCents", "feeUsdcCents", "netUsdcCents",
+            impressions, clicks, "grossMicros", "feeMicros", "netMicros",
             status, "createdAt", "finalizedAt"
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
         RETURNING *"#,
@@ -211,10 +195,10 @@ pub async fn finalize_statement(
 
     sqlx::query(
         r#"UPDATE publisher_wallet SET
-            "availableUsdcCents"      = "availableUsdcCents" + $2,
-            "pendingUsdcCents"        = GREATEST("pendingUsdcCents" - $3, 0),
-            "lifetimeEarnedUsdcCents" = "lifetimeEarnedUsdcCents" + $2,
-            "updatedAt"               = NOW()
+            "availableMicros"      = "availableMicros" + $2,
+            "pendingMicros"        = GREATEST("pendingMicros" - $3, 0),
+            "lifetimeEarnedMicros" = "lifetimeEarnedMicros" + $2,
+            "updatedAt"            = NOW()
            WHERE id = $1"#,
     )
     .bind(&wallet.id)
@@ -246,8 +230,9 @@ pub async fn credit_earning(
     .await?
     .ok_or(AppError::NotFound)?;
 
-    let net = (i64::from(input.gross_usdc_cents) * i64::from(wallet.rev_share_bps) / 10_000) as i32;
-    let fee = input.gross_usdc_cents - net;
+    let gross = inr_to_micros(input.gross_inr);
+    let net = gross * i64::from(wallet.rev_share_bps) / 10_000;
+    let fee = gross - net;
     let today = Utc::now().date_naive();
     let impressions = i32::try_from(input.impressions).unwrap_or(i32::MAX);
     let clicks = i32::try_from(input.clicks).unwrap_or(i32::MAX);
@@ -256,7 +241,7 @@ pub async fn credit_earning(
     let row = sqlx::query(
         r#"INSERT INTO publisher_earning (
             id, "publisherWalletId", "placementId", date, impressions, clicks,
-            "grossUsdcCents", "feeUsdcCents", "netUsdcCents", status, "createdAt"
+            "grossMicros", "feeMicros", "netMicros", status, "createdAt"
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW())
         RETURNING id"#,
     )
@@ -266,7 +251,7 @@ pub async fn credit_earning(
     .bind(today)
     .bind(impressions)
     .bind(clicks)
-    .bind(input.gross_usdc_cents)
+    .bind(gross)
     .bind(fee)
     .bind(net)
     .bind(EarningStatus::Pending)
@@ -275,16 +260,16 @@ pub async fn credit_earning(
 
     sqlx::query(
         r#"UPDATE publisher_wallet SET
-            "pendingUsdcCents" = "pendingUsdcCents" + $2,
-            "updatedAt"        = NOW()
+            "pendingMicros" = "pendingMicros" + $2,
+            "updatedAt"     = NOW()
            WHERE id = $1"#,
     )
     .bind(&wallet.id)
-    .bind(input.gross_usdc_cents)
+    .bind(gross)
     .execute(&mut *tx)
     .await?;
 
     tx.commit().await?;
     let id: String = row.get("id");
-    Ok((StatusCode::CREATED, Json(json!({ "earningId": id, "netUsdcCents": net }))))
+    Ok((StatusCode::CREATED, Json(json!({ "earningId": id, "netMicros": net }))))
 }

@@ -15,8 +15,6 @@ pub struct CreateCreativeInput {
     pub asset_url: String,
     #[serde(rename = "clickUrl")]
     pub click_url: String,
-    #[serde(default, rename = "walletConnectCta")]
-    pub wallet_connect_cta: bool,
 }
 
 impl CreateCreativeInput {

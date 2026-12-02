@@ -17,9 +17,7 @@ use crate::{
     entities::{Campaign, Creative, MetricDaily, Targeting},
     enums::CampaignStatus,
     error::{AppError, AppResult},
-    helpers::{
-        self, creatives::format_dims, money::usd_to_cents, wallet_escrow,
-    },
+    helpers::{self, creatives::format_dims, money::inr_to_micros, wallet_escrow},
     state::AppState,
 };
 
@@ -70,8 +68,8 @@ pub async fn create(
     let campaign = sqlx::query_as::<_, Campaign>(
         r#"INSERT INTO campaign (
             id, "advertiserId", name, description, vertical, objective, status,
-            "pricingModel", "bidStrategy", pacing, "budgetUsdCents", "dailyCapUsdCents",
-            "bidUsdCents", "frequencyCapPerWallet", "frequencyCapHours",
+            "pricingModel", "bidStrategy", pacing, "budgetMicros", "dailyCapMicros",
+            "bidMicros", "frequencyCapPerUser", "frequencyCapHours",
             "startDate", "endDate", "brandSafetyKeywords", "createdAt", "updatedAt"
         ) VALUES (
             $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, NOW(), NOW()
@@ -87,10 +85,10 @@ pub async fn create(
     .bind(input.pricing_model)
     .bind(input.bid_strategy)
     .bind(input.pacing)
-    .bind(usd_to_cents(input.budget_usd))
-    .bind(input.daily_cap_usd.map(usd_to_cents))
-    .bind(usd_to_cents(input.bid_usd))
-    .bind(input.frequency_cap_per_wallet)
+    .bind(inr_to_micros(input.budget_inr))
+    .bind(input.daily_cap_inr.map(inr_to_micros))
+    .bind(inr_to_micros(input.bid_inr))
+    .bind(input.frequency_cap_per_user)
     .bind(input.frequency_cap_hours)
     .bind(input.start_date.naive_utc())
     .bind(input.end_date.map(|d| d.naive_utc()))
@@ -99,12 +97,11 @@ pub async fn create(
     .await?;
 
     sqlx::query(
-        r#"INSERT INTO targeting (id, "campaignId", chains, geos, "deviceTypes", "segmentIds", "holdsAnyContract", "excludesContracts")
-           VALUES ($1, $2, $3, $4, $5, '{}', '{}', '{}')"#,
+        r#"INSERT INTO targeting (id, "campaignId", geos, "deviceTypes")
+           VALUES ($1, $2, $3, $4)"#,
     )
     .bind(helpers::cuid())
     .bind(&campaign.id)
-    .bind(&input.chains)
     .bind(&input.geos)
     .bind(&input.device_types)
     .execute(&mut *tx)
@@ -113,8 +110,8 @@ pub async fn create(
     for ad in &input.ads {
         let dims = format_dims(ad.format);
         sqlx::query(
-            r#"INSERT INTO creative (id, "campaignId", name, format, width, height, "assetUrl", "clickUrl", "walletConnectCta", "createdAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW())"#,
+            r#"INSERT INTO creative (id, "campaignId", name, format, width, height, "assetUrl", "clickUrl", "createdAt")
+               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())"#,
         )
         .bind(helpers::cuid())
         .bind(&campaign.id)
@@ -124,7 +121,6 @@ pub async fn create(
         .bind(dims.height)
         .bind(&ad.asset_url)
         .bind(&ad.click_url)
-        .bind(ad.wallet_connect_cta)
         .execute(&mut *tx)
         .await?;
     }
@@ -188,29 +184,28 @@ pub async fn update(
     Path(id): Path<String>,
     Json(input): Json<UpdateCampaignInput>,
 ) -> AppResult<Json<Value>> {
+    input.validate()?;
     let prev = load_owned(&state, &id, &ctx.advertiser.id).await?;
     // Build dynamic UPDATE — pragmatic approach using COALESCE.
     let campaign = sqlx::query_as::<_, Campaign>(
         r#"UPDATE campaign SET
             name = COALESCE($2, name),
-            description = CASE WHEN $20 = TRUE THEN $3 ELSE description END,
+            description = CASE WHEN $18 = TRUE THEN $3 ELSE description END,
             vertical = COALESCE($4, vertical),
             objective = COALESCE($5, objective),
             status = COALESCE($6, status),
             "pricingModel" = COALESCE($7, "pricingModel"),
             "bidStrategy" = COALESCE($8, "bidStrategy"),
             pacing = COALESCE($9, pacing),
-            "budgetUsdCents" = COALESCE($10, "budgetUsdCents"),
-            "dailyCapUsdCents" = CASE WHEN $21 = TRUE THEN $11 ELSE "dailyCapUsdCents" END,
-            "bidUsdCents" = COALESCE($12, "bidUsdCents"),
-            "frequencyCapPerWallet" = CASE WHEN $22 = TRUE THEN $13 ELSE "frequencyCapPerWallet" END,
-            "frequencyCapHours" = CASE WHEN $23 = TRUE THEN $14 ELSE "frequencyCapHours" END,
+            "budgetMicros" = COALESCE($10, "budgetMicros"),
+            "dailyCapMicros" = CASE WHEN $19 = TRUE THEN $11 ELSE "dailyCapMicros" END,
+            "bidMicros" = COALESCE($12, "bidMicros"),
+            "frequencyCapPerUser" = CASE WHEN $20 = TRUE THEN $13 ELSE "frequencyCapPerUser" END,
+            "frequencyCapHours" = CASE WHEN $21 = TRUE THEN $14 ELSE "frequencyCapHours" END,
             "startDate" = COALESCE($15, "startDate"),
-            "endDate" = CASE WHEN $24 = TRUE THEN $16 ELSE "endDate" END,
-            "conversionContract" = CASE WHEN $25 = TRUE THEN $17 ELSE "conversionContract" END,
-            "conversionEvent" = CASE WHEN $26 = TRUE THEN $18 ELSE "conversionEvent" END,
-            "conversionWindowDays" = CASE WHEN $27 = TRUE THEN $19 ELSE "conversionWindowDays" END,
-            "brandSafetyKeywords" = COALESCE($28, "brandSafetyKeywords"),
+            "endDate" = CASE WHEN $22 = TRUE THEN $16 ELSE "endDate" END,
+            "conversionWindowDays" = CASE WHEN $23 = TRUE THEN $17 ELSE "conversionWindowDays" END,
+            "brandSafetyKeywords" = COALESCE($24, "brandSafetyKeywords"),
             "updatedAt" = NOW()
            WHERE id = $1 RETURNING *"#,
     )
@@ -223,23 +218,19 @@ pub async fn update(
     .bind(input.pricing_model)
     .bind(input.bid_strategy)
     .bind(input.pacing)
-    .bind(input.budget_usd.map(usd_to_cents))
-    .bind(input.daily_cap_usd.map(usd_to_cents))
-    .bind(input.bid_usd.map(usd_to_cents))
-    .bind(input.frequency_cap_per_wallet)
+    .bind(input.budget_inr.map(inr_to_micros))
+    .bind(input.daily_cap_inr.map(inr_to_micros))
+    .bind(input.bid_inr.map(inr_to_micros))
+    .bind(input.frequency_cap_per_user)
     .bind(input.frequency_cap_hours)
     .bind(input.start_date.map(|d| d.naive_utc()))
     .bind(input.end_date.map(|d| d.naive_utc()))
-    .bind(&input.conversion_contract)
-    .bind(&input.conversion_event)
     .bind(input.conversion_window_days)
     .bind(input.description.is_some())
-    .bind(input.daily_cap_usd.is_some())
-    .bind(input.frequency_cap_per_wallet.is_some())
+    .bind(input.daily_cap_inr.is_some())
+    .bind(input.frequency_cap_per_user.is_some())
     .bind(input.frequency_cap_hours.is_some())
     .bind(input.end_date.is_some())
-    .bind(input.conversion_contract.is_some())
-    .bind(input.conversion_event.is_some())
     .bind(input.conversion_window_days.is_some())
     .bind(&input.brand_safety_keywords)
     .fetch_one(&state.db)
@@ -276,7 +267,7 @@ pub async fn delete(
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
     let prev = load_owned(&state, &id, &ctx.advertiser.id).await?;
-    if prev.reserved_usdc_cents > 0 {
+    if prev.reserved_micros > 0 {
         wallet_escrow::release_from_campaign(&state.db, &id).await.ok();
     }
     sqlx::query("DELETE FROM campaign WHERE id = $1").bind(&id).execute(&state.db).await?;
@@ -315,32 +306,18 @@ pub async fn put_targeting(
     Json(input): Json<TargetingInput>,
 ) -> AppResult<Json<Value>> {
     load_owned(&state, &id, &ctx.advertiser.id).await?;
-    let min_portfolio_cents = input.min_portfolio_usd.map(usd_to_cents);
     let targeting = sqlx::query_as::<_, Targeting>(
-        r#"INSERT INTO targeting (id, "campaignId", chains, geos, "deviceTypes", "segmentIds",
-                "minWalletAgeDays", "minPortfolioUsdCents", "holdsAnyContract", "excludesContracts")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        r#"INSERT INTO targeting (id, "campaignId", geos, "deviceTypes")
+           VALUES ($1, $2, $3, $4)
            ON CONFLICT ("campaignId") DO UPDATE SET
-             chains = EXCLUDED.chains,
              geos = EXCLUDED.geos,
-             "deviceTypes" = EXCLUDED."deviceTypes",
-             "segmentIds" = EXCLUDED."segmentIds",
-             "minWalletAgeDays" = EXCLUDED."minWalletAgeDays",
-             "minPortfolioUsdCents" = EXCLUDED."minPortfolioUsdCents",
-             "holdsAnyContract" = EXCLUDED."holdsAnyContract",
-             "excludesContracts" = EXCLUDED."excludesContracts"
+             "deviceTypes" = EXCLUDED."deviceTypes"
            RETURNING *"#,
     )
     .bind(helpers::cuid())
     .bind(&id)
-    .bind(&input.chains)
     .bind(&input.geos)
     .bind(&input.device_types)
-    .bind(&input.segment_ids)
-    .bind(input.min_wallet_age_days)
-    .bind(min_portfolio_cents)
-    .bind(&input.holds_any_contract)
-    .bind(&input.excludes_contracts)
     .fetch_one(&state.db)
     .await?;
     Ok(Json(json!({ "targeting": targeting })))
