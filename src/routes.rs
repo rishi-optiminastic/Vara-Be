@@ -47,6 +47,12 @@ pub fn build() -> Router<AppState> {
         .route("/api/assets/presign-upload", post(handlers::assets::presign_upload))
         .route("/api/assets/:id", delete(handlers::assets::delete_asset))
         // Ads (multi-format compositions of Assets, attached to an AdGroup)
+        .route("/api/audiences", get(handlers::audiences::list).post(handlers::audiences::create))
+        .route(
+            "/api/audiences/:id",
+            put(handlers::audiences::update).delete(handlers::audiences::delete),
+        )
+
         .route("/api/ads", get(handlers::ads::list).post(handlers::ads::create))
         .route(
             "/api/ads/:id",

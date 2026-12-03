@@ -7,6 +7,7 @@ mod error;
 mod handlers;
 mod helpers;
 mod routes;
+mod session_cookie;
 mod state;
 
 use axum::http::{header, HeaderName, HeaderValue, Method};
@@ -53,7 +54,11 @@ async fn main() {
         .map(|o| o.parse::<HeaderValue>().expect("invalid allowed origin"))
         .collect();
     tracing::info!(origins = ?config.allowed_origins, "cors allowed origins");
-    let state = AppState { db };
+    let state = AppState {
+        db,
+        auth_secret: config.better_auth_secret.clone().into(),
+        internal_api_token: config.internal_api_token.clone().map(Into::into),
+    };
 
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)
@@ -65,7 +70,12 @@ async fn main() {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::COOKIE])
+        .allow_headers([
+            header::CONTENT_TYPE,
+            header::AUTHORIZATION,
+            header::COOKIE,
+            HeaderName::from_static("x-vara-advertiser-id"),
+        ])
         .allow_credentials(true);
 
     let trace = TraceLayer::new_for_http()

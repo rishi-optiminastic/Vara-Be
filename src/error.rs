@@ -24,6 +24,8 @@ pub enum AppError {
     Sqlx(#[from] sqlx::Error),
     #[error("internal: {0}")]
     Internal(String),
+    #[error("service unavailable")]
+    ServiceUnavailable,
 }
 
 impl IntoResponse for AppError {
@@ -39,6 +41,9 @@ impl IntoResponse for AppError {
             AppError::Sqlx(e) => {
                 tracing::error!(error = ?e, "database error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "Database error".to_string())
+            }
+            AppError::ServiceUnavailable => {
+                (StatusCode::SERVICE_UNAVAILABLE, "Service unavailable".to_string())
             }
             AppError::Internal(m) => {
                 tracing::error!("internal error: {m}");

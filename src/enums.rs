@@ -114,6 +114,7 @@ pg_enum!(Objective, "Objective", "\"Objective\"", "_Objective", "\"_Objective\""
     Awareness => "AWARENESS",
     Traffic => "TRAFFIC",
     Conversions => "CONVERSIONS",
+    Leads => "LEADS",
 ]);
 
 pg_enum!(PricingModel, "PricingModel", "\"PricingModel\"", "_PricingModel", "\"_PricingModel\"", [

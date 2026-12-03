@@ -6,7 +6,15 @@ pub struct Config {
     pub better_auth_secret: String,
     pub bind_addr: String,
     pub allowed_origins: Vec<String>,
+    pub internal_api_token: Option<String>,
 }
+
+/// Production web origins. Browsers normally reach the API through the web
+/// app's same-origin /api proxy; CORS only matters for direct calls.
+const PRODUCTION_ORIGINS: [&str; 3] =
+    ["https://varaads.com", "https://dsp.varaads.com", "https://ssp.varaads.com"];
+/// Shortest INTERNAL_API_TOKEN accepted; anything shorter is treated as unset.
+const MIN_INTERNAL_TOKEN_LEN: usize = 32;
 
 impl Config {
     pub fn from_env() -> Self {
@@ -20,7 +28,7 @@ impl Config {
             .map(|s| s.trim().to_string())
             .filter(|s| !s.is_empty())
             .collect();
-        for origin in ["https://www.varaads.com", "https://varaads.com"] {
+        for origin in PRODUCTION_ORIGINS {
             if !origins.iter().any(|o| o == origin) {
                 origins.push(origin.to_string());
             }
@@ -39,6 +47,16 @@ impl Config {
                 .unwrap_or_else(|_| "dev-secret-replace-me-32-chars-long".to_string()),
             bind_addr: env::var("BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8000".to_string()),
             allowed_origins: origins,
+            internal_api_token: internal_api_token(),
         }
     }
+}
+
+fn internal_api_token() -> Option<String> {
+    let token = env::var("INTERNAL_API_TOKEN").ok()?.trim().to_string();
+    if token.len() < MIN_INTERNAL_TOKEN_LEN {
+        tracing::warn!("INTERNAL_API_TOKEN is shorter than 32 chars; internal endpoints disabled");
+        return None;
+    }
+    Some(token)
 }

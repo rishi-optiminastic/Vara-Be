@@ -38,6 +38,19 @@ impl ConfirmPayoutInput {
 }
 
 #[derive(Debug, Deserialize)]
+pub struct FinalizeStatementInput {
+    #[serde(rename = "publisherId")]
+    pub publisher_id: String,
+}
+
+impl FinalizeStatementInput {
+    pub fn validate(&self) -> AppResult<()> {
+        ensure(!self.publisher_id.trim().is_empty(), "publisherId required")?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Deserialize)]
 pub struct CreditEarningInput {
     #[serde(rename = "publisherId")]
     pub publisher_id: String,

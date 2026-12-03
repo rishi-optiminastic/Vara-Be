@@ -148,6 +148,9 @@ pub struct AdGroup {
     #[sqlx(rename = "endDate")]
     #[serde(rename = "endDate")]
     pub end_date: Option<NaiveDateTime>,
+    #[sqlx(rename = "audienceId")]
+    #[serde(rename = "audienceId")]
+    pub audience_id: Option<String>,
     #[sqlx(rename = "createdAt")]
     #[serde(rename = "createdAt")]
     pub created_at: NaiveDateTime,

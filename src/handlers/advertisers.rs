@@ -1,7 +1,7 @@
 //! Advertiser-account management: list/create/activate. Lets the FE drive
 //! a Google-Ads-style account switcher on top of a single Vara login.
 //!
-//! All endpoints take [`SessionCtx`] (not [`AdvertiserCtx`]) so they
+//! List/activate take [`SessionCtx`] (DSP sessions only) rather than [`AdvertiserCtx`] so they
 //! operate at the user-tenant level, independent of any active selection.
 
 use axum::{
@@ -12,13 +12,18 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::{
-    auth::SessionCtx, entities::Advertiser, error::AppResult, helpers, state::AppState,
+    auth::{AdvertiserCtx, SessionCtx},
+    entities::Advertiser,
+    error::AppResult,
+    helpers,
+    state::AppState,
 };
 
 pub async fn list(
     State(state): State<AppState>,
     session: SessionCtx,
 ) -> AppResult<Json<Value>> {
+    session.require_workspace("dsp")?;
     let advertisers = helpers::advertiser::list_for_user(&state, &session.user.id).await?;
     let active = current_active_id(&state, &session.user.id).await?;
     Ok(Json(json!({ "advertisers": advertisers, "activeAdvertiserId": active })))
@@ -30,13 +35,15 @@ pub struct CreateInput {
     pub project_name: String,
 }
 
+/// Adds another advertiser project. Requires an existing DSP account, so this
+/// can't be used to create a DSP account without registering for it.
 pub async fn create(
     State(state): State<AppState>,
-    session: SessionCtx,
+    ctx: AdvertiserCtx,
     Json(input): Json<CreateInput>,
 ) -> AppResult<Json<Advertiser>> {
     let advertiser =
-        helpers::advertiser::create_for_user(&state, &session.user.id, &input.project_name)
+        helpers::advertiser::create_for_user(&state, &ctx.session.user.id, &input.project_name)
             .await?;
     Ok(Json(advertiser))
 }
@@ -46,6 +53,7 @@ pub async fn activate(
     session: SessionCtx,
     Path(id): Path<String>,
 ) -> AppResult<Json<Value>> {
+    session.require_workspace("dsp")?;
     // Ownership check first — `set_active` trusts its caller.
     let owned = helpers::advertiser::find_owned(&state, &id, &session.user.id).await?;
     let advertiser = owned.ok_or(crate::error::AppError::NotFound)?;

@@ -2,6 +2,7 @@ pub mod ad_groups;
 pub mod ads;
 pub mod advertisers;
 pub mod assets;
+pub mod audiences;
 pub mod auth_session;
 pub mod campaigns;
 pub mod creatives;

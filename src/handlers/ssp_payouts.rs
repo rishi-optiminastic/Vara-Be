@@ -8,8 +8,8 @@ use serde_json::{json, Value};
 use sqlx::Row;
 
 use crate::{
-    auth::{PublisherCtx, SessionCtx},
-    dto::payout::{ConfirmPayoutInput, CreditEarningInput, WithdrawInput},
+    auth::{AdminCtx, InternalCaller, PublisherCtx},
+    dto::payout::{ConfirmPayoutInput, CreditEarningInput, FinalizeStatementInput, WithdrawInput},
     entities::{Payout, PublisherStatement, PublisherWallet},
     enums::{EarningStatus, PayoutStatus, StatementStatus},
     error::{AppError, AppResult},
@@ -73,10 +73,11 @@ pub async fn withdraw(
 
 /// Confirms a PENDING or SUBMITTED payout, moving it to CONFIRMED. If the body
 /// carries a bank / UPI `reference` it is recorded; otherwise any existing
-/// reference is kept. Called by an admin tool once the transfer is sent.
+/// reference is kept. Admin-only (checked in AdminCtx against the DB): called
+/// by an operator once the bank / UPI transfer has actually been sent.
 pub async fn confirm(
     State(state): State<AppState>,
-    ctx: PublisherCtx,
+    admin: AdminCtx,
     Path(id): Path<String>,
     input: Option<Json<ConfirmPayoutInput>>,
 ) -> AppResult<Json<Value>> {
@@ -84,17 +85,15 @@ pub async fn confirm(
     input.validate()?;
     let reference =
         input.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
-    let wallet = get_or_create(&state, &ctx.publisher.id).await?;
     let payout = sqlx::query_as::<_, Payout>(
         r#"UPDATE payout SET
-            status      = $3,
-            reference   = COALESCE($4, reference),
+            status      = $2,
+            reference   = COALESCE($3, reference),
             "settledAt" = NOW()
-           WHERE id = $1 AND "publisherWalletId" = $2 AND status IN ($5, $6)
+           WHERE id = $1 AND status IN ($4, $5)
            RETURNING *"#,
     )
     .bind(&id)
-    .bind(&wallet.id)
     .bind(PayoutStatus::Confirmed)
     .bind(reference)
     .bind(PayoutStatus::Pending)
@@ -110,18 +109,28 @@ pub async fn confirm(
         _ => AppError::from(e),
     })?
     .ok_or(AppError::NotFound)?;
+    tracing::info!(admin = %admin.session.user.id, payout = %payout.id, "payout confirmed by admin");
     Ok(Json(json!({ "payout": payout })))
 }
 
 /// Closes the books for the current period: rolls every unassigned PENDING
 /// or CLEARED earning into a new FINALIZED statement, marks the earnings
 /// CLEARED + linked, and moves the net amount from `pendingMicros` into
-/// `availableMicros` so the publisher can withdraw it.
+/// `availableMicros` so the publisher can withdraw it. Admin-only: closing
+/// the books makes money withdrawable, so a publisher can't do it themselves.
 pub async fn finalize_statement(
     State(state): State<AppState>,
-    ctx: PublisherCtx,
+    admin: AdminCtx,
+    Json(input): Json<FinalizeStatementInput>,
 ) -> AppResult<Json<Value>> {
-    let wallet = get_or_create(&state, &ctx.publisher.id).await?;
+    input.validate()?;
+    let publisher_exists: Option<String> =
+        sqlx::query_scalar(r#"SELECT id FROM publisher WHERE id = $1"#)
+            .bind(input.publisher_id.trim())
+            .fetch_optional(&state.db)
+            .await?;
+    let publisher_id = publisher_exists.ok_or(AppError::NotFound)?;
+    let wallet = get_or_create(&state, &publisher_id).await?;
     let today = Utc::now().date_naive();
 
     let mut tx = state.db.begin().await?;
@@ -208,17 +217,17 @@ pub async fn finalize_statement(
     .await?;
 
     tx.commit().await?;
+    tracing::info!(admin = %admin.session.user.id, publisher = %publisher_id, "statement finalized by admin");
     Ok(Json(json!({ "statement": statement })))
 }
 
-/// Credits a publisher's wallet with synthetic earnings. Used until RTB →
-/// earnings is wired up. Any authenticated user can call this; tighten with
-/// an admin role before prod.
+/// Credits a publisher's wallet with earnings. Server-to-server only: requires
+/// the INTERNAL_API_TOKEN header (ad server), never a browser session.
 ///
 /// Net = gross * revShareBps / 10000.
 pub async fn credit_earning(
     State(state): State<AppState>,
-    _session: SessionCtx,
+    _caller: InternalCaller,
     Json(input): Json<CreditEarningInput>,
 ) -> AppResult<(StatusCode, Json<Value>)> {
     input.validate()?;

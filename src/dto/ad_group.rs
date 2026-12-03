@@ -39,6 +39,9 @@ pub struct CreateAdGroupInput {
     pub geos: Vec<String>,
     #[serde(default, rename = "deviceTypes")]
     pub device_types: Vec<DeviceType>,
+    /// Optional saved audience (must belong to the same advertiser).
+    #[serde(default, rename = "audienceId")]
+    pub audience_id: Option<String>,
 }
 
 impl CreateAdGroupInput {

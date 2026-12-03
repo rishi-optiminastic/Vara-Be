@@ -96,13 +96,25 @@ pub async fn create(
     if owns.is_none() {
         return Err(AppError::NotFound);
     }
+    let audience_id = input.audience_id.as_deref().filter(|a| !a.is_empty());
+    if let Some(aid) = audience_id {
+        let owns_audience: Option<String> =
+            sqlx::query_scalar(r#"SELECT id FROM audience WHERE id = $1 AND "advertiserId" = $2"#)
+                .bind(aid)
+                .bind(&ctx.advertiser.id)
+                .fetch_optional(&state.db)
+                .await?;
+        if owns_audience.is_none() {
+            return Err(AppError::Validation("Audience not found".to_string()));
+        }
+    }
 
     let id = helpers::cuid();
     let mut tx = state.db.begin().await?;
     let group = sqlx::query_as::<_, AdGroup>(
         r#"INSERT INTO ad_group (id, "campaignId", name, status, "bidMicros", "pricingModel", "bidStrategy",
-            "dailyCapMicros", "startDate", "endDate", "createdAt", "updatedAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, NOW(), NOW())
+            "dailyCapMicros", "startDate", "endDate", "audienceId", "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NOW(), NOW())
            RETURNING *"#,
     )
     .bind(&id)
@@ -115,6 +127,7 @@ pub async fn create(
     .bind(input.daily_cap_inr.map(inr_to_micros))
     .bind(input.start_date.map(|d| d.naive_utc()))
     .bind(input.end_date.map(|d| d.naive_utc()))
+    .bind(audience_id)
     .fetch_one(&mut *tx)
     .await?;
     sqlx::query(

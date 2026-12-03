@@ -71,15 +71,3 @@ pub async fn set_active(
     Ok(())
 }
 
-/// First-login bootstrap: create the user's initial advertiser and mark
-/// it active. Used by `AdvertiserCtx` when a session has no accounts yet.
-pub async fn bootstrap_first(
-    state: &AppState,
-    user_id: &str,
-    fallback_name: &str,
-) -> AppResult<Advertiser> {
-    let project_name = if fallback_name.is_empty() { "My Project" } else { fallback_name };
-    let adv = create_for_user(state, user_id, project_name).await?;
-    set_active(state, user_id, &adv.id).await?;
-    Ok(adv)
-}
