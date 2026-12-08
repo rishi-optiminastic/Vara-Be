@@ -1,4 +1,5 @@
 mod auth;
+mod site_fetch;
 mod config;
 mod dto;
 mod entities;
@@ -6,6 +7,10 @@ mod enums;
 mod error;
 mod handlers;
 mod helpers;
+mod jobs;
+mod ledger;
+mod razorpay;
+mod recon;
 mod routes;
 mod session_cookie;
 mod state;
@@ -58,7 +63,19 @@ async fn main() {
         db,
         auth_secret: config.better_auth_secret.clone().into(),
         internal_api_token: config.internal_api_token.clone().map(Into::into),
+        razorpay: razorpay::Razorpay::from_env().map(std::sync::Arc::new),
+        site_fetch: site_fetch::SiteFetcher::from_env(),
+        ad_tag_url: std::env::var("AD_TAG_URL")
+            .ok()
+            .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
+            .unwrap_or_else(|| "https://ads.varaads.com/tag.js".to_string())
+            .into(),
     };
+    match state.razorpay.as_deref() {
+        Some(r) => tracing::info!(webhook_secret = r.has_webhook_secret(), "razorpay top-ups enabled"),
+        None => tracing::warn!("RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET not set; wallet top-ups disabled"),
+    }
+    jobs::spawn(state.clone());
 
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)

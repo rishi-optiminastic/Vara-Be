@@ -24,6 +24,8 @@ pub enum AppError {
     Sqlx(#[from] sqlx::Error),
     #[error("internal: {0}")]
     Internal(String),
+    #[error("too many requests: {0}")]
+    TooManyRequests(String),
     #[error("service unavailable")]
     ServiceUnavailable,
 }
@@ -38,6 +40,7 @@ impl IntoResponse for AppError {
             AppError::Validation(m) => (StatusCode::UNPROCESSABLE_ENTITY, m.clone()),
             AppError::BadRequest(m) => (StatusCode::BAD_REQUEST, m.clone()),
             AppError::PaymentRequired(m) => (StatusCode::PAYMENT_REQUIRED, m.clone()),
+            AppError::TooManyRequests(m) => (StatusCode::TOO_MANY_REQUESTS, m.clone()),
             AppError::Sqlx(e) => {
                 tracing::error!(error = ?e, "database error");
                 (StatusCode::INTERNAL_SERVER_ERROR, "Database error".to_string())

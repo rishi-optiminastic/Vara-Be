@@ -42,6 +42,9 @@ pub struct CreateAdGroupInput {
     /// Optional saved audience (must belong to the same advertiser).
     #[serde(default, rename = "audienceId")]
     pub audience_id: Option<String>,
+    /// Library folders/files to give this ad group.
+    #[serde(default)]
+    pub assets: crate::dto::asset_assignment::AssetSelection,
 }
 
 impl CreateAdGroupInput {

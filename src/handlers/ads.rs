@@ -269,6 +269,8 @@ async fn load_links_with_assets(state: &AppState, ad_id: &str) -> AppResult<Vec<
             height: r.try_get("height").ok(),
             duration_ms: r.try_get("durationMs").ok(),
             aspect_ratio: r.try_get("aspectRatio").ok(),
+            name: r.try_get("name").ok().flatten(),
+            folder_id: r.try_get("folderId").ok().flatten(),
             created_at: r.get("createdAt"),
             updated_at: r.get("updatedAt"),
         };

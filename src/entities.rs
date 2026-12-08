@@ -236,6 +236,10 @@ pub struct Asset {
     #[sqlx(rename = "aspectRatio")]
     #[serde(rename = "aspectRatio")]
     pub aspect_ratio: Option<String>,
+    pub name: Option<String>,
+    #[sqlx(rename = "folderId")]
+    #[serde(rename = "folderId")]
+    pub folder_id: Option<String>,
     #[sqlx(rename = "createdAt")]
     #[serde(rename = "createdAt")]
     pub created_at: NaiveDateTime,

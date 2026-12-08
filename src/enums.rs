@@ -178,6 +178,7 @@ pg_enum!(AdFormat, "AdFormat", "\"AdFormat\"", "_AdFormat", "\"_AdFormat\"", [
     Native => "NATIVE",
     Interstitial => "INTERSTITIAL",
     Video => "VIDEO",
+    InArticle => "IN_ARTICLE",
 ]);
 
 pg_enum!(InventoryCategory, "InventoryCategory", "\"InventoryCategory\"", "_InventoryCategory", "\"_InventoryCategory\"", [

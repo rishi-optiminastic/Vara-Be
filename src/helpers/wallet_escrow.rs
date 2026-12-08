@@ -1,167 +1,152 @@
-//! Wallet escrow lifecycle for advertiser ad spend.
+//! Wallet escrow for advertiser ad spend, backed by ledger holds.
 //!
-//! Owns the invariant: at any moment, `wallet.reservedMicros` equals the
-//! sum of `campaign.reservedMicros` across that advertiser's campaigns, and
-//! every ACTIVE campaign has `reservedMicros == max(0, budget - spent)`.
-//!
-//! When a campaign goes ACTIVE we reserve its remaining budget from the
-//! wallet's available pool; when it leaves ACTIVE we release the remainder.
-//! `reconcile_advertiser_reservations` repairs drift authoritatively (used
-//! both as a self-heal on wallet reads and as a guard against stale data
-//! from before this code shipped).
+//! Invariant: every ACTIVE campaign holds `max(0, budget - spent)` as one
+//! pending ledger transfer; every other campaign holds nothing.
+//! `campaign.reservedMicros` and `wallet.reservedMicros` mirror the holds.
+//! The public functions keep their original signatures so the campaign
+//! handlers did not change.
 
-use sqlx::Postgres;
+use sqlx::PgPool;
 
-use crate::error::{AppError, AppResult};
+use crate::{
+    error::{AppError, AppResult},
+    ledger::{self, holds},
+};
 
-/// Reserve `max(0, budget - spent)` for the given campaign against its
-/// advertiser's wallet. Idempotent: a campaign that's already holding a
-/// non-zero reservation is left alone. Returns `Err(PaymentRequired)` when
-/// the wallet's available balance is too low to cover the target.
-pub async fn reserve_for_campaign(
-    db: &sqlx::PgPool,
-    campaign_id: &str,
-) -> AppResult<()> {
+async fn advertiser_of(db: &PgPool, campaign_id: &str) -> AppResult<String> {
+    sqlx::query_scalar(r#"SELECT "advertiserId" FROM campaign WHERE id = $1"#)
+        .bind(campaign_id)
+        .fetch_optional(db)
+        .await?
+        .ok_or(AppError::NotFound)
+}
+
+async fn hold_ctx(tx: &mut ledger::Tx<'_>, advertiser_id: &str, campaign_id: &str) -> AppResult<holds::CampaignHold> {
+    let (wallet_id, account) = ledger::lock_wallet(tx, advertiser_id).await?;
+    Ok(holds::CampaignHold { campaign_id: campaign_id.to_string(), wallet_id, account })
+}
+
+fn inr(micros: i64) -> f64 {
+    micros as f64 / 1_000_000.0
+}
+
+/// Holds `max(0, budget - spent)` for the campaign. Idempotent: a campaign
+/// already holding funds is left alone. 402 when the wallet can't cover it.
+pub async fn reserve_for_campaign(db: &PgPool, campaign_id: &str) -> AppResult<()> {
+    let advertiser_id = advertiser_of(db, campaign_id).await?;
     let mut tx = db.begin().await?;
-
-    let row: (String, i64, i64, i64) = sqlx::query_as(
-        r#"SELECT "advertiserId", "budgetMicros", "spentMicros", "reservedMicros"
-           FROM campaign WHERE id = $1"#,
-    )
-    .bind(campaign_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let (advertiser_id, budget, spent, already_reserved) = row;
-
-    if already_reserved > 0 {
+    let h = hold_ctx(&mut tx, &advertiser_id, campaign_id).await?;
+    let (_, held) = holds::current(&mut tx, campaign_id).await?;
+    if held > 0 {
         return Ok(());
     }
+    let (budget, spent): (i64, i64) =
+        sqlx::query_as(r#"SELECT "budgetMicros", "spentMicros" FROM campaign WHERE id = $1"#)
+            .bind(campaign_id)
+            .fetch_one(&mut *tx)
+            .await?;
     let target = (budget - spent).max(0);
     if target == 0 {
         return Ok(());
     }
-
-    let wallet: (String, i64, i64) = sqlx::query_as(
-        r#"SELECT id, "balanceMicros", "reservedMicros" FROM wallet WHERE "advertiserId" = $1"#,
-    )
-    .bind(&advertiser_id)
-    .fetch_one(&mut *tx)
-    .await?;
-    let (wallet_id, balance, reserved) = wallet;
-    let available = balance - reserved;
+    let available = holds::available(&mut tx, &h.account).await?;
     if available < target {
         return Err(AppError::PaymentRequired(format!(
             "Insufficient funds to activate. Need ₹{:.2}, available ₹{:.2}.",
-            target as f64 / 1_000_000.0,
-            available as f64 / 1_000_000.0
+            inr(target),
+            inr(available.max(0))
         )));
     }
-
-    sqlx::query(
-        r#"UPDATE wallet SET "reservedMicros" = "reservedMicros" + $2, "updatedAt" = NOW()
-           WHERE id = $1"#,
-    )
-    .bind(&wallet_id)
-    .bind(target)
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query(r#"UPDATE campaign SET "reservedMicros" = $2 WHERE id = $1"#)
-        .bind(campaign_id)
-        .bind(target)
-        .execute(&mut *tx)
-        .await?;
-
+    holds::set(&mut tx, &h, target).await?;
     tx.commit().await?;
     Ok(())
 }
 
-/// Release the remaining reservation (if any) for a campaign back to the
-/// advertiser's available balance.
-pub async fn release_from_campaign(
-    db: &sqlx::PgPool,
-    campaign_id: &str,
-) -> AppResult<()> {
+/// Releases the campaign's remaining hold back to the wallet.
+pub async fn release_from_campaign(db: &PgPool, campaign_id: &str) -> AppResult<()> {
+    let advertiser_id = advertiser_of(db, campaign_id).await?;
     let mut tx = db.begin().await?;
+    let h = hold_ctx(&mut tx, &advertiser_id, campaign_id).await?;
+    holds::set(&mut tx, &h, 0).await?;
+    tx.commit().await?;
+    Ok(())
+}
 
-    let row: (String, i64) = sqlx::query_as(
-        r#"SELECT "advertiserId", "reservedMicros" FROM campaign WHERE id = $1"#,
+/// True when any hold or mirror column disagrees with the campaign states.
+/// Read-only, so the 3-second wallet poll stays cheap when nothing drifted.
+async fn has_drift(db: &PgPool, advertiser_id: &str) -> AppResult<bool> {
+    let drift: bool = sqlx::query_scalar(
+        r#"SELECT EXISTS (
+             SELECT 1 FROM campaign c
+             LEFT JOIN ledger_transfer t ON t.id = c."holdTransferId" AND t.status = 'pending'
+             WHERE c."advertiserId" = $1 AND (
+               COALESCE(t."amountMicros", 0) <> CASE WHEN c.status = 'ACTIVE'
+                   THEN GREATEST(c."budgetMicros" - c."spentMicros", 0) ELSE 0 END
+               OR c."reservedMicros" <> COALESCE(t."amountMicros", 0))
+           ) OR EXISTS (
+             SELECT 1 FROM wallet w
+             LEFT JOIN ledger_account a ON a."advertiserId" = w."advertiserId"
+             WHERE w."advertiserId" = $1 AND (a.id IS NULL OR w."reservedMicros" <> a."debitsPendingMicros")
+           )"#,
     )
-    .bind(campaign_id)
-    .fetch_one(&mut *tx)
+    .bind(advertiser_id)
+    .fetch_one(db)
     .await?;
-    let (advertiser_id, reserved) = row;
-    if reserved <= 0 {
+    Ok(drift)
+}
+
+/// Repairs holds so they match campaign states. If the wallet can no longer
+/// cover an active campaign's full remaining budget, the hold is capped at
+/// what is available and a warning is logged.
+pub async fn reconcile_advertiser_reservations(db: &PgPool, advertiser_id: &str) -> AppResult<()> {
+    let has_wallet: bool = sqlx::query_scalar(r#"SELECT EXISTS (SELECT 1 FROM wallet WHERE "advertiserId" = $1)"#)
+        .bind(advertiser_id)
+        .fetch_one(db)
+        .await?;
+    if !has_wallet || !has_drift(db, advertiser_id).await? {
         return Ok(());
     }
-
-    sqlx::query(
-        r#"UPDATE wallet SET "reservedMicros" = GREATEST(0, "reservedMicros" - $2),
-                             "updatedAt" = NOW()
-           WHERE "advertiserId" = $1"#,
-    )
-    .bind(&advertiser_id)
-    .bind(reserved)
-    .execute(&mut *tx)
-    .await?;
-
-    sqlx::query(r#"UPDATE campaign SET "reservedMicros" = 0 WHERE id = $1"#)
-        .bind(campaign_id)
-        .execute(&mut *tx)
-        .await?;
-
-    tx.commit().await?;
-    Ok(())
-}
-
-/// Authoritative reconciler. Snaps every campaign's `reservedMicros` and
-/// the wallet's `reservedMicros` to truth derived from each campaign's
-/// status and budget vs. spend. Safe to run on every wallet read.
-pub async fn reconcile_advertiser_reservations(
-    db: &sqlx::PgPool,
-    advertiser_id: &str,
-) -> AppResult<()> {
-    let mut tx: sqlx::Transaction<'_, Postgres> = db.begin().await?;
-
-    let wallet_id: Option<String> =
-        sqlx::query_scalar(r#"SELECT id FROM wallet WHERE "advertiserId" = $1"#)
-            .bind(advertiser_id)
-            .fetch_optional(&mut *tx)
-            .await?;
-    let Some(wallet_id) = wallet_id else {
-        return Ok(());
-    };
-
-    let campaigns: Vec<(String, String, i64, i64, i64)> = sqlx::query_as(
-        r#"SELECT id, status::text, "budgetMicros", "spentMicros", "reservedMicros"
-           FROM campaign WHERE "advertiserId" = $1"#,
+    let mut tx = db.begin().await?;
+    let (wallet_id, account) = ledger::lock_wallet(&mut tx, advertiser_id).await?;
+    let campaigns: Vec<(String, String, i64, i64)> = sqlx::query_as(
+        r#"SELECT id, status::text, "budgetMicros", "spentMicros" FROM campaign WHERE "advertiserId" = $1 ORDER BY id"#,
     )
     .bind(advertiser_id)
     .fetch_all(&mut *tx)
     .await?;
-
-    let mut total_reserved: i64 = 0;
-    for (id, status, budget, spent, current_reserved) in campaigns {
+    for (id, status, budget, spent) in campaigns {
         let truth = if status == "ACTIVE" { (budget - spent).max(0) } else { 0 };
-        total_reserved += truth;
-        if current_reserved != truth {
-            sqlx::query(r#"UPDATE campaign SET "reservedMicros" = $2 WHERE id = $1"#)
-                .bind(&id)
-                .bind(truth)
-                .execute(&mut *tx)
-                .await?;
+        let h = holds::CampaignHold { campaign_id: id.clone(), wallet_id: wallet_id.clone(), account: account.clone() };
+        let (_, held) = holds::current(&mut tx, &id).await?;
+        let room = held + holds::available(&mut tx, &account).await?.max(0);
+        let target = truth.min(room);
+        if target < truth {
+            tracing::warn!(campaign_id = %id, truth, target, "active campaign hold capped by wallet balance");
         }
+        holds::set(&mut tx, &h, target).await?;
     }
-
-    sqlx::query(
-        r#"UPDATE wallet SET "reservedMicros" = $2, "updatedAt" = NOW()
-           WHERE id = $1 AND "reservedMicros" <> $2"#,
-    )
-    .bind(&wallet_id)
-    .bind(total_reserved)
-    .execute(&mut *tx)
-    .await?;
-
+    sync_mirrors(&mut tx, advertiser_id, &wallet_id).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Snaps the read-model columns to the ledger.
+async fn sync_mirrors(tx: &mut ledger::Tx<'_>, advertiser_id: &str, wallet_id: &str) -> AppResult<()> {
+    sqlx::query(
+        r#"UPDATE campaign c SET "reservedMicros" = COALESCE(t."amountMicros", 0)
+           FROM campaign c2 LEFT JOIN ledger_transfer t ON t.id = c2."holdTransferId" AND t.status = 'pending'
+           WHERE c.id = c2.id AND c."advertiserId" = $1 AND c."reservedMicros" <> COALESCE(t."amountMicros", 0)"#,
+    )
+    .bind(advertiser_id)
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        r#"UPDATE wallet w SET "reservedMicros" = a."debitsPendingMicros", "updatedAt" = NOW()
+           FROM ledger_account a WHERE w.id = $1 AND a."advertiserId" = w."advertiserId"
+             AND w."reservedMicros" <> a."debitsPendingMicros""#,
+    )
+    .bind(wallet_id)
+    .execute(&mut **tx)
+    .await?;
     Ok(())
 }

@@ -92,6 +92,12 @@ pub struct CreateCampaignWizardInput {
     pub device_types: Vec<DeviceType>,
     #[serde(default)]
     pub ads: Vec<AdDraft>,
+    /// Library folders/files to give this campaign.
+    #[serde(default)]
+    pub assets: crate::dto::asset_assignment::AssetSelection,
+    /// Existing creatives (from other campaigns) to reuse.
+    #[serde(default, rename = "creativeIds")]
+    pub creative_ids: Vec<String>,
 }
 
 impl CreateCampaignWizardInput {

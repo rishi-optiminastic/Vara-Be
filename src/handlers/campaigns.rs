@@ -14,10 +14,10 @@ use crate::{
         campaign::{CreateCampaignWizardInput, UpdateCampaignInput},
         targeting::TargetingInput,
     },
-    entities::{Campaign, Creative, MetricDaily, Targeting},
+    entities::{Campaign, MetricDaily, Targeting},
     enums::CampaignStatus,
     error::{AppError, AppResult},
-    helpers::{self, creatives::format_dims, money::inr_to_micros, wallet_escrow},
+    helpers::{self, asset_assignment::{self, Target}, campaign_creatives, creatives::format_dims, money::inr_to_micros, wallet_escrow},
     state::AppState,
 };
 
@@ -34,7 +34,11 @@ pub async fn list(State(state): State<AppState>, ctx: AdvertiserCtx) -> AppResul
     } else {
         let ids: Vec<String> = campaigns.iter().map(|c| c.id.clone()).collect();
         let rows = sqlx::query(
-            r#"SELECT "campaignId" AS id, COUNT(*) AS c FROM creative WHERE "campaignId" = ANY($1) GROUP BY "campaignId""#,
+            r#"SELECT id, COUNT(*) AS c FROM (
+                   SELECT "campaignId" AS id FROM creative WHERE "campaignId" = ANY($1)
+                   UNION ALL
+                   SELECT "campaignId" AS id FROM campaign_creative WHERE "campaignId" = ANY($1)
+               ) t GROUP BY id"#,
         )
         .bind(&ids)
         .fetch_all(&state.db)
@@ -124,6 +128,8 @@ pub async fn create(
         .execute(&mut *tx)
         .await?;
     }
+    asset_assignment::replace(&mut tx, &ctx.advertiser.id, (Target::Campaign(&campaign.id), &input.assets)).await?;
+    campaign_creatives::replace(&mut tx, &ctx.advertiser.id, (&campaign.id, &input.creative_ids)).await?;
 
     tx.commit().await?;
 
@@ -164,12 +170,7 @@ pub async fn get(
             .bind(&id)
             .fetch_optional(&state.db)
             .await?;
-    let creatives = sqlx::query_as::<_, Creative>(
-        r#"SELECT * FROM creative WHERE "campaignId" = $1 ORDER BY "createdAt" DESC"#,
-    )
-    .bind(&id)
-    .fetch_all(&state.db)
-    .await?;
+    let creatives = campaign_creatives::all_for(&state.db, &id).await?;
     let mut v = serde_json::to_value(&campaign).unwrap_or(Value::Null);
     if let Some(obj) = v.as_object_mut() {
         obj.insert("targeting".into(), serde_json::to_value(&targeting).unwrap_or(Value::Null));

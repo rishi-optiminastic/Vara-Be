@@ -32,8 +32,8 @@ pub async fn create(
     input.validate()?;
     let placement = sqlx::query_as::<_, Placement>(
         r#"INSERT INTO placement (id, "publisherId", name, format, status, width, height,
-            "floorCpmMicros", "createdAt", "updatedAt")
-           VALUES ($1, $2, $3, $4, 'LIVE', $5, $6, $7, NOW(), NOW()) RETURNING *"#,
+            "floorCpmMicros", style, "createdAt", "updatedAt")
+           VALUES ($1, $2, $3, $4, 'LIVE', $5, $6, $7, $8::jsonb, NOW(), NOW()) RETURNING *"#,
     )
     .bind(helpers::cuid())
     .bind(&ctx.publisher.id)
@@ -42,6 +42,7 @@ pub async fn create(
     .bind(input.width)
     .bind(input.height)
     .bind(inr_to_micros(input.floor_cpm_inr))
+    .bind(input.style.as_ref().map(|st| serde_json::to_string(st).unwrap_or_default()))
     .fetch_one(&state.db)
     .await?;
     Ok((StatusCode::CREATED, Json(json!({ "placement": placement }))))
@@ -82,4 +83,20 @@ pub async fn delete(
         return Err(AppError::NotFound);
     }
     Ok(Json(json!({ "ok": true })))
+}
+
+/// GET /api/ssp/placements/:id/code: the snippet to paste where this ad should show.
+pub async fn code(
+    State(state): State<AppState>,
+    ctx: PublisherCtx,
+    Path(id): Path<String>,
+) -> AppResult<Json<Value>> {
+    let p = sqlx::query_as::<_, Placement>(r#"SELECT * FROM placement WHERE id = $1 AND "publisherId" = $2"#)
+        .bind(&id)
+        .bind(&ctx.publisher.id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or(AppError::NotFound)?;
+    let unit = helpers::ad_code::UnitCode { id: &p.id, name: &p.name, format: p.format, size: p.width.zip(p.height) };
+    Ok(Json(json!({ "name": p.name, "snippet": helpers::ad_code::unit_snippet(&state.ad_tag_url, &ctx.publisher.id, &unit) })))
 }

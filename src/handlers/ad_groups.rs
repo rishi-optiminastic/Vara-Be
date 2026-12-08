@@ -10,7 +10,7 @@ use crate::{
     dto::ad_group::{CreateAdGroupInput, UpdateAdGroupInput},
     entities::{AdGroup, AdGroupTargeting, Campaign},
     error::{AppError, AppResult},
-    helpers::{self, money::inr_to_micros},
+    helpers::{self, asset_assignment::{self, Target}, money::inr_to_micros},
     state::AppState,
 };
 
@@ -140,6 +140,7 @@ pub async fn create(
     .bind(&input.device_types)
     .execute(&mut *tx)
     .await?;
+    asset_assignment::replace(&mut tx, &ctx.advertiser.id, (Target::AdGroup(&group.id), &input.assets)).await?;
     tx.commit().await?;
     let payload = enrich(&state, vec![group]).await?;
     Ok((StatusCode::CREATED, Json(json!({ "adGroup": payload.into_iter().next() }))))

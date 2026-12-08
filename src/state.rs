@@ -9,4 +9,10 @@ pub struct AppState {
     pub auth_secret: Arc<str>,
     /// INTERNAL_API_TOKEN for server-to-server endpoints; None disables them.
     pub internal_api_token: Option<Arc<str>>,
+    /// Razorpay client for wallet top-ups; None when keys are not configured.
+    pub razorpay: Option<Arc<crate::razorpay::Razorpay>>,
+    /// Safe fetcher for publisher pages (ad-code check, preview).
+    pub site_fetch: crate::site_fetch::SiteFetcher,
+    /// Public URL of the Varaads ad tag (AD_TAG_URL).
+    pub ad_tag_url: Arc<str>,
 }

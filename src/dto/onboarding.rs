@@ -1,7 +1,6 @@
 use serde::Deserialize;
 
 use crate::dto::ensure;
-use crate::enums::*;
 use crate::error::AppResult;
 use crate::helpers::validation::{is_email, is_url};
 
@@ -68,25 +67,78 @@ impl AdvertiserOnboardingInput {
     }
 }
 
+/// Version of the publisher terms shown on the onboarding screen. Bump it
+/// whenever the terms text changes (frontend `PUBLISHER_TERMS_VERSION`).
+pub const PUBLISHER_TERMS_VERSION: &str = "2026-12-07";
+/// Payout countries supported today (INR payouts only).
+const PAYOUT_COUNTRIES: [&str; 1] = ["IN"];
+
+/// Body of `POST /api/ssp/onboarding` ("Let's get you started").
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SspOnboardingInput {
-    #[serde(rename = "siteName")]
-    pub site_name: String,
-    #[serde(rename = "primaryUrl")]
-    pub primary_url: String,
-    #[serde(default, rename = "contactEmail")]
-    pub contact_email: Option<String>,
-    #[serde(rename = "inventoryCategory")]
-    pub inventory_category: InventoryCategory,
-    #[serde(default, rename = "adFormats")]
-    pub ad_formats: Vec<AdFormat>,
+    /// The publisher's site. Required unless `noSiteYet`.
+    #[serde(default)]
+    pub website: Option<String>,
+    #[serde(default, rename = "noSiteYet")]
+    pub no_site_yet: bool,
+    #[serde(rename = "wantsSuggestions")]
+    pub wants_suggestions: bool,
+    #[serde(rename = "paymentCountry")]
+    pub payment_country: String,
+    #[serde(rename = "acceptTerms")]
+    pub accept_terms: bool,
+    #[serde(rename = "termsVersion")]
+    pub terms_version: String,
 }
 
 impl SspOnboardingInput {
-    pub fn validate(&self) -> AppResult<()> {
-        ensure(self.site_name.trim().len() >= 2, "Site name too short")?;
-        ensure(is_url(&self.primary_url), "Enter a valid URL")?;
-        ensure(!self.ad_formats.is_empty(), "Pick at least one ad format")?;
-        Ok(())
+    /// Validates the input and returns the normalised site URL, if any.
+    pub fn validate(&self) -> AppResult<Option<String>> {
+        ensure(self.accept_terms, "Accept the terms to continue")?;
+        ensure(self.terms_version == PUBLISHER_TERMS_VERSION, "The terms have changed. Reload the page and accept them again")?;
+        ensure(PAYOUT_COUNTRIES.contains(&self.payment_country.as_str()), "Choose a supported payment country")?;
+        if self.no_site_yet {
+            return Ok(None);
+        }
+        let site = normalize_site(self.website.as_deref().unwrap_or_default());
+        ensure(site.as_deref().is_some_and(is_url), "Enter your website, e.g. example.com")?;
+        Ok(site)
+    }
+}
+
+/// `example.com/` -> `https://example.com`. Only http(s) sites with a dotted host.
+pub fn normalize_site(raw: &str) -> Option<String> {
+    let raw = raw.trim().trim_end_matches('/');
+    if raw.is_empty() || raw.len() > 255 || raw.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let url = if raw.contains("://") { raw.to_string() } else { format!("https://{raw}") };
+    let rest = url.strip_prefix("https://").or_else(|| url.strip_prefix("http://"))?;
+    let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
+    let host_ok = host.contains('.') && !host.starts_with('.') && !host.ends_with('.') && !host.contains('@');
+    host_ok.then_some(url)
+}
+
+/// Host part of a normalised site URL, used as the publisher's display name.
+pub fn site_host(url: &str) -> String {
+    let rest = url.split("://").nth(1).unwrap_or(url);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or(rest);
+    host.trim_start_matches("www.").to_lowercase()
+}
+
+#[cfg(test)]
+mod ssp_onboarding_tests {
+    use super::*;
+
+    #[test]
+    fn normalizes_sites() {
+        assert_eq!(normalize_site(" Example.com/ ").as_deref(), Some("https://Example.com"));
+        assert_eq!(normalize_site("http://blog.example.in/x").as_deref(), Some("http://blog.example.in/x"));
+        assert_eq!(normalize_site("localhost"), None);
+        assert_eq!(normalize_site("javascript:alert(1)"), None);
+        assert_eq!(normalize_site("ftp://example.com"), None);
+        assert_eq!(normalize_site("a b.com"), None);
+        assert_eq!(site_host("https://www.Example.com/path"), "example.com");
     }
 }

@@ -1,9 +1,10 @@
 use axum::{
+    extract::DefaultBodyLimit,
     routing::{delete, get, patch, post, put},
     Router,
 };
 
-use crate::{handlers, state::AppState};
+use crate::{dto::asset_library::MAX_UPLOAD_BYTES, handlers, state::AppState};
 
 pub fn build() -> Router<AppState> {
     Router::new()
@@ -29,6 +30,18 @@ pub fn build() -> Router<AppState> {
         )
         .route("/api/campaigns/:id/metrics", get(handlers::campaigns::metrics))
         .route("/api/campaigns/:id/targeting", put(handlers::campaigns::put_targeting))
+        .route(
+            "/api/campaigns/:id/assets",
+            get(handlers::asset_assignment::get_campaign).put(handlers::asset_assignment::put_campaign),
+        )
+        .route(
+            "/api/campaigns/:id/creatives",
+            get(handlers::campaign_creatives::get).put(handlers::campaign_creatives::put),
+        )
+        .route(
+            "/api/ad-groups/:id/assets",
+            get(handlers::asset_assignment::get_ad_group).put(handlers::asset_assignment::put_ad_group),
+        )
         // Ad groups
         .route("/api/ad-groups", get(handlers::ad_groups::list).post(handlers::ad_groups::create))
         .route(
@@ -46,6 +59,16 @@ pub fn build() -> Router<AppState> {
         .route("/api/assets/file", post(handlers::assets::create_file))
         .route("/api/assets/presign-upload", post(handlers::assets::presign_upload))
         .route("/api/assets/:id", delete(handlers::assets::delete_asset))
+        // Asset library: folders, uploads (raw body), and serving uploaded files
+        .route(
+            "/api/asset-folders",
+            get(handlers::asset_library::list_folders).post(handlers::asset_library::create_folder),
+        )
+        .route(
+            "/api/assets/upload",
+            post(handlers::asset_library::upload).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
+        )
+        .route("/api/assets/:id/content", get(handlers::asset_library::content))
         // Ads (multi-format compositions of Assets, attached to an AdGroup)
         .route("/api/audiences", get(handlers::audiences::list).post(handlers::audiences::create))
         .route(
@@ -64,6 +87,18 @@ pub fn build() -> Router<AppState> {
         .route("/api/early-access", post(handlers::early_access::submit))
         // Wallet
         .route("/api/wallet", get(handlers::wallet::get))
+        // Wallet top-ups (Razorpay). The webhook is called by Razorpay
+        // directly and authenticated by its HMAC signature, not a session.
+        .route("/api/wallet/topup/order", post(handlers::payments::create_order))
+        .route("/api/wallet/topup/verify", post(handlers::payments::verify))
+        .route("/api/payments/razorpay/webhook", post(handlers::payments::razorpay_webhook))
+        // Ledger: spend batches from the ad server (internal token only), and
+        // the consistency check / settlement reconciliation (admin or token).
+        .route("/api/internal/spend", post(handlers::ledger::record_spend))
+        .route("/api/internal/ledger/check", get(handlers::ledger::check_internal))
+        .route("/api/internal/reconcile/razorpay", post(handlers::ledger::reconcile_internal))
+        .route("/api/admin/ledger/check", get(handlers::ledger::check_admin))
+        .route("/api/admin/reconcile/razorpay", post(handlers::ledger::reconcile_admin))
         // SSP
         .route(
             "/api/ssp/placements",
@@ -73,7 +108,22 @@ pub fn build() -> Router<AppState> {
             "/api/ssp/placements/:id",
             patch(handlers::ssp_placements::update_status).delete(handlers::ssp_placements::delete),
         )
+        .route("/api/ssp/placements/:id/code", get(handlers::ssp_placements::code))
         .route("/api/ssp/onboarding", post(handlers::ssp_onboarding::submit))
+        .route(
+            "/api/ssp/payment-profile",
+            get(handlers::ssp_payment_profile::get).put(handlers::ssp_payment_profile::put),
+        )
+        .route("/api/ssp/sites", get(handlers::ssp_sites::list).post(handlers::ssp_sites::add))
+        .route("/api/ssp/sites/:id", patch(handlers::ssp_sites::update).delete(handlers::ssp_sites::remove))
+        .route("/api/ssp/sites/:id/verify", post(handlers::ssp_site_ads::verify))
+        .route("/api/ssp/sites/:id/preview", get(handlers::ssp_site_ads::preview))
+        .route("/api/ssp/sites/:id/ad-settings", put(handlers::ssp_site_ads::save_settings))
+        .route("/api/ssp/ad-code", get(handlers::ssp_site_ads::ad_code))
+        .route(
+            "/api/ssp/brand-safety",
+            get(handlers::ssp_brand_safety::get).put(handlers::ssp_brand_safety::put),
+        )
         .route("/api/ssp/payouts", post(handlers::ssp_payouts::withdraw))
         .route("/api/ssp/payouts/:id/confirm", post(handlers::ssp_payouts::confirm))
         .route("/api/ssp/statements/finalize", post(handlers::ssp_payouts::finalize_statement))

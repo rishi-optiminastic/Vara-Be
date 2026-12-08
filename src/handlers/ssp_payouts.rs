@@ -14,6 +14,7 @@ use crate::{
     enums::{EarningStatus, PayoutStatus, StatementStatus},
     error::{AppError, AppResult},
     helpers::{self, money::inr_to_micros, publisher_wallet::get_or_create},
+    ledger,
     state::AppState,
 };
 
@@ -54,6 +55,9 @@ pub async fn withdraw(
     .bind(PayoutStatus::Pending)
     .fetch_one(&mut *tx)
     .await?;
+    // Ledger: available -> payout clearing. The no-negative rule is a second
+    // guard against withdrawing more than is available.
+    ledger::publisher::payout(&mut tx, &ctx.publisher.id, &payout.id, amount_micros).await?;
 
     sqlx::query(
         r#"UPDATE publisher_wallet SET
@@ -85,6 +89,7 @@ pub async fn confirm(
     input.validate()?;
     let reference =
         input.reference.as_deref().map(str::trim).filter(|r| !r.is_empty()).map(str::to_string);
+    let mut tx = state.db.begin().await?;
     let payout = sqlx::query_as::<_, Payout>(
         r#"UPDATE payout SET
             status      = $2,
@@ -98,7 +103,7 @@ pub async fn confirm(
     .bind(reference)
     .bind(PayoutStatus::Pending)
     .bind(PayoutStatus::Submitted)
-    .fetch_optional(&state.db)
+    .fetch_optional(&mut *tx)
     .await
     .map_err(|e| match &e {
         // `payout.reference` is unique: the same bank/UPI reference can't
@@ -109,6 +114,8 @@ pub async fn confirm(
         _ => AppError::from(e),
     })?
     .ok_or(AppError::NotFound)?;
+    ledger::publisher::payout_sent(&mut tx, &payout.id, payout.amount_micros).await?;
+    tx.commit().await?;
     tracing::info!(admin = %admin.session.user.id, payout = %payout.id, "payout confirmed by admin");
     Ok(Json(json!({ "payout": payout })))
 }
@@ -189,6 +196,7 @@ pub async fn finalize_statement(
     .bind(StatementStatus::Finalized)
     .fetch_one(&mut *tx)
     .await?;
+    ledger::publisher::statement(&mut tx, &publisher_id, &statement.id, net).await?;
 
     sqlx::query(
         r#"UPDATE publisher_earning SET
@@ -278,7 +286,8 @@ pub async fn credit_earning(
     .execute(&mut *tx)
     .await?;
 
-    tx.commit().await?;
     let id: String = row.get("id");
+    ledger::publisher::legacy_earning(&mut tx, &input.publisher_id, &id, net).await?;
+    tx.commit().await?;
     Ok((StatusCode::CREATED, Json(json!({ "earningId": id, "netMicros": net }))))
 }
