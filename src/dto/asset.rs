@@ -9,7 +9,7 @@ use serde::Deserialize;
 use crate::dto::ensure;
 use crate::enums::AssetType;
 use crate::error::AppResult;
-use crate::helpers::validation::is_url;
+use crate::helpers::validation::{is_click_url, is_url, CLICK_URL_ERROR};
 
 const HEADLINE_MAX: usize = 30;
 const LONG_HEADLINE_MAX: usize = 90;
@@ -42,7 +42,7 @@ impl CreateTextAssetInput {
         };
         ensure(v.chars().count() <= max, "Text value exceeds maximum length")?;
         if matches!(self.r#type, AssetType::ClickUrl) {
-            ensure(is_url(v), "Click URL must be a valid URL")?;
+            ensure(is_click_url(v), CLICK_URL_ERROR)?;
         }
         Ok(())
     }

@@ -2,6 +2,7 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::dto::ensure;
+use crate::helpers::validation::{is_click_url, CLICK_URL_ERROR};
 use crate::enums::*;
 use crate::error::AppResult;
 
@@ -110,6 +111,9 @@ impl CreateCampaignWizardInput {
             ensure(end > self.start_date, "End date must be after start date")?;
         }
         ensure(self.ads.len() <= 3, "Max 3 ads")?;
+        for ad in &self.ads {
+            ensure(is_click_url(&ad.click_url), CLICK_URL_ERROR)?;
+        }
         ensure(self.brand_safety_keywords.len() <= 50, "Max 50 keywords")?;
         Ok(())
     }

@@ -8,7 +8,7 @@ use serde::Deserialize;
 use crate::dto::ensure;
 use crate::enums::{AdType, AssetRole};
 use crate::error::AppResult;
-use crate::helpers::validation::is_url;
+use crate::helpers::validation::{is_click_url, CLICK_URL_ERROR};
 
 #[derive(Debug, Deserialize)]
 pub struct CreateAdInput {
@@ -39,7 +39,7 @@ impl CreateAdInput {
     pub fn validate(&self) -> AppResult<()> {
         ensure(!self.ad_group_id.is_empty(), "adGroupId is required")?;
         ensure(!self.name.is_empty() && self.name.len() <= 120, "Name must be 1–120 chars")?;
-        ensure(is_url(&self.click_url), "clickUrl must be a valid URL")?;
+        ensure(is_click_url(&self.click_url), CLICK_URL_ERROR)?;
         if let Some(s) = self.traffic_share {
             ensure((0..=100).contains(&s), "trafficShare must be 0–100")?;
         }
@@ -83,7 +83,7 @@ impl UpdateAdInput {
             ensure(!n.is_empty() && n.len() <= 120, "Name must be 1–120 chars")?;
         }
         if let Some(u) = &self.click_url {
-            ensure(is_url(u), "clickUrl must be a valid URL")?;
+            ensure(is_click_url(u), CLICK_URL_ERROR)?;
         }
         if let Some(s) = self.traffic_share {
             ensure((0..=100).contains(&s), "trafficShare must be 0–100")?;
