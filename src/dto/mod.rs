@@ -6,6 +6,8 @@ pub mod asset_library;
 pub mod audience;
 pub mod campaign;
 pub mod campaign_creative;
+pub mod campaign_rules;
+pub mod conversion_tracking;
 pub mod payment_profile;
 pub mod ssp_site;
 pub mod creative;

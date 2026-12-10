@@ -163,7 +163,8 @@ pub async fn update(
     Json(input): Json<UpdateAdGroupInput>,
 ) -> AppResult<Json<Value>> {
     input.validate()?;
-    find_owned(&state, &id, &ctx.advertiser.id).await?;
+    let prev = find_owned(&state, &id, &ctx.advertiser.id).await?;
+    input.check_rules(&prev)?;
     let group = sqlx::query_as::<_, AdGroup>(
         r#"UPDATE ad_group SET
             name = COALESCE($2, name),

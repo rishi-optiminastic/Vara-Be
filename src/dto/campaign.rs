@@ -1,10 +1,14 @@
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
+use crate::dto::campaign_rules::CampaignRules;
+use crate::dto::conversion_tracking::ensure_offerable;
 use crate::dto::ensure;
+use crate::entities::Campaign;
 use crate::helpers::validation::{is_click_url, CLICK_URL_ERROR};
 use crate::enums::*;
 use crate::error::AppResult;
+use crate::helpers::money::inr_to_micros;
 
 /// INR validation ranges (rupees) for campaign and ad-group money inputs.
 pub const MIN_BUDGET_INR: f64 = 500.0;
@@ -107,15 +111,26 @@ impl CreateCampaignWizardInput {
         validate_budget_inr(self.budget_inr)?;
         validate_bid_inr(self.bid_inr)?;
         validate_daily_cap_inr(self.daily_cap_inr)?;
-        if let Some(end) = self.end_date {
-            ensure(end > self.start_date, "End date must be after start date")?;
-        }
+        ensure_offerable(Some(self.pricing_model), Some(self.bid_strategy))?;
+        self.rules().check()?;
         ensure(self.ads.len() <= 3, "Max 3 ads")?;
         for ad in &self.ads {
             ensure(is_click_url(&ad.click_url), CLICK_URL_ERROR)?;
         }
         ensure(self.brand_safety_keywords.len() <= 50, "Max 50 keywords")?;
         Ok(())
+    }
+
+    fn rules(&self) -> CampaignRules {
+        CampaignRules {
+            budget_micros: Some(inr_to_micros(self.budget_inr)),
+            daily_cap_micros: self.daily_cap_inr.map(inr_to_micros),
+            start: Some(self.start_date.naive_utc()),
+            end: self.end_date.map(|d| d.naive_utc()),
+            frequency_cap_per_user: self.frequency_cap_per_user,
+            frequency_cap_hours: self.frequency_cap_hours,
+            conversion_window_days: None,
+        }
     }
 }
 
@@ -166,7 +181,44 @@ impl UpdateCampaignInput {
             validate_bid_inr(b)?;
         }
         validate_daily_cap_inr(self.daily_cap_inr)?;
+        ensure_offerable(self.pricing_model, self.bid_strategy)?;
+        if let Some(name) = &self.name {
+            ensure(name.len() >= 2 && name.len() <= 120, "Name must be 2–120 chars")?;
+        }
+        if let Some(words) = &self.brand_safety_keywords {
+            ensure(words.len() <= 50, "Max 50 keywords")?;
+        }
         Ok(())
+    }
+
+    /// True when the request changes a field covered by [`CampaignRules`].
+    fn touches_rules(&self) -> bool {
+        self.budget_inr.is_some()
+            || self.daily_cap_inr.is_some()
+            || self.start_date.is_some()
+            || self.end_date.is_some()
+            || self.frequency_cap_per_user.is_some()
+            || self.frequency_cap_hours.is_some()
+            || self.conversion_window_days.is_some()
+    }
+
+    /// Check the campaign rules on the stored campaign with this update
+    /// applied. Status-only edits skip it, so an old campaign that predates a
+    /// rule can still be paused.
+    pub fn check_rules(&self, prev: &Campaign) -> AppResult<()> {
+        if !self.touches_rules() {
+            return Ok(());
+        }
+        CampaignRules {
+            budget_micros: Some(self.budget_inr.map(inr_to_micros).unwrap_or(prev.budget_micros)),
+            daily_cap_micros: self.daily_cap_inr.map(inr_to_micros).or(prev.daily_cap_micros),
+            start: Some(self.start_date.map(|d| d.naive_utc()).unwrap_or(prev.start_date)),
+            end: self.end_date.map(|d| d.naive_utc()).or(prev.end_date),
+            frequency_cap_per_user: self.frequency_cap_per_user.or(prev.frequency_cap_per_user),
+            frequency_cap_hours: self.frequency_cap_hours.or(prev.frequency_cap_hours),
+            conversion_window_days: self.conversion_window_days.or(prev.conversion_window_days),
+        }
+        .check()
     }
 }
 

@@ -2,7 +2,10 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 
 use crate::dto::campaign::{validate_bid_inr, validate_daily_cap_inr};
+use crate::dto::campaign_rules::CampaignRules;
+use crate::dto::conversion_tracking::ensure_offerable;
 use crate::dto::ensure;
+use crate::entities::AdGroup;
 use crate::enums::*;
 use crate::error::AppResult;
 
@@ -53,7 +56,13 @@ impl CreateAdGroupInput {
         ensure(self.name.len() >= 2 && self.name.len() <= 120, "Name must be 2–120 chars")?;
         validate_bid_inr(self.bid_inr)?;
         validate_daily_cap_inr(self.daily_cap_inr)?;
-        Ok(())
+        ensure_offerable(Some(self.pricing_model), Some(self.bid_strategy))?;
+        CampaignRules {
+            start: self.start_date.map(|d| d.naive_utc()),
+            end: self.end_date.map(|d| d.naive_utc()),
+            ..CampaignRules::default()
+        }
+        .check()
     }
 }
 
@@ -83,6 +92,23 @@ impl UpdateAdGroupInput {
             validate_bid_inr(b)?;
         }
         validate_daily_cap_inr(self.daily_cap_inr)?;
+        ensure_offerable(self.pricing_model, self.bid_strategy)?;
+        if let Some(name) = &self.name {
+            ensure(name.len() >= 2 && name.len() <= 120, "Name must be 2–120 chars")?;
+        }
         Ok(())
+    }
+
+    /// Dates are checked with this update applied to the stored ad group.
+    pub fn check_rules(&self, prev: &AdGroup) -> AppResult<()> {
+        if self.start_date.is_none() && self.end_date.is_none() {
+            return Ok(());
+        }
+        CampaignRules {
+            start: self.start_date.map(|d| d.naive_utc()).or(prev.start_date),
+            end: self.end_date.map(|d| d.naive_utc()).or(prev.end_date),
+            ..CampaignRules::default()
+        }
+        .check()
     }
 }

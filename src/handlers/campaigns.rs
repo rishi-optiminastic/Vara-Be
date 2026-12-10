@@ -187,6 +187,7 @@ pub async fn update(
 ) -> AppResult<Json<Value>> {
     input.validate()?;
     let prev = load_owned(&state, &id, &ctx.advertiser.id).await?;
+    input.check_rules(&prev)?;
     // Build dynamic UPDATE — pragmatic approach using COALESCE.
     let campaign = sqlx::query_as::<_, Campaign>(
         r#"UPDATE campaign SET
