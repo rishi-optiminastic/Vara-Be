@@ -5,6 +5,7 @@ use crate::dto::campaign::{validate_bid_inr, validate_daily_cap_inr};
 use crate::dto::campaign_rules::CampaignRules;
 use crate::dto::conversion_tracking::ensure_offerable;
 use crate::dto::ensure;
+use crate::dto::geo::check_geos;
 use crate::entities::AdGroup;
 use crate::enums::*;
 use crate::error::AppResult;
@@ -57,6 +58,7 @@ impl CreateAdGroupInput {
         validate_bid_inr(self.bid_inr)?;
         validate_daily_cap_inr(self.daily_cap_inr)?;
         ensure_offerable(Some(self.pricing_model), Some(self.bid_strategy))?;
+        check_geos(&self.geos)?;
         CampaignRules {
             start: self.start_date.map(|d| d.naive_utc()),
             end: self.end_date.map(|d| d.naive_utc()),

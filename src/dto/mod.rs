@@ -12,6 +12,7 @@ pub mod payment_profile;
 pub mod ssp_site;
 pub mod creative;
 pub mod early_access;
+pub mod geo;
 pub mod onboarding;
 pub mod ledger;
 pub mod payment;

@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use crate::dto::ensure;
+use crate::dto::geo::is_country;
 use crate::error::AppResult;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -106,7 +107,7 @@ impl AudienceRules {
     pub fn validate(&self) -> AppResult<()> {
         ensure(self.geo.len() <= 500, "Too many geo positions (max 500)")?;
         for g in &self.geo {
-            ensure(g.country.len() == 2 && g.country.chars().all(|c| c.is_ascii_uppercase()), "Invalid country code")?;
+            ensure(is_country(&g.country), "Invalid country code")?;
             ensure(place_ok(&g.region) && place_ok(&g.city), "Invalid region or city")?;
             ensure(g.city.is_none() || g.region.is_some(), "A city needs its region")?;
         }

@@ -166,8 +166,19 @@ pub async fn ensure_wallet_account(tx: &mut Tx<'_>, advertiser_id: &str, wallet:
 }
 
 /// Locks the advertiser's wallet row and makes sure its ledger account exists.
+/// A new advertiser who never opened Billing has no wallet row yet: create an
+/// empty one, so activating says "Insufficient funds" instead of failing.
 /// Returns (wallet id, ledger account id).
 pub async fn lock_wallet(tx: &mut Tx<'_>, advertiser_id: &str) -> AppResult<(String, String)> {
+    sqlx::query(
+        r#"INSERT INTO wallet (id, "advertiserId", "createdAt", "updatedAt")
+           VALUES ($1, $2, NOW(), NOW())
+           ON CONFLICT ("advertiserId") DO NOTHING"#,
+    )
+    .bind(crate::helpers::cuid())
+    .bind(advertiser_id)
+    .execute(&mut **tx)
+    .await?;
     let wallet: (String, i64) =
         sqlx::query_as(r#"SELECT id, "balanceMicros" FROM wallet WHERE "advertiserId" = $1 FOR UPDATE"#)
             .bind(advertiser_id)

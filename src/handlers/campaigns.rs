@@ -307,6 +307,7 @@ pub async fn put_targeting(
     Path(id): Path<String>,
     Json(input): Json<TargetingInput>,
 ) -> AppResult<Json<Value>> {
+    input.validate()?;
     load_owned(&state, &id, &ctx.advertiser.id).await?;
     let targeting = sqlx::query_as::<_, Targeting>(
         r#"INSERT INTO targeting (id, "campaignId", geos, "deviceTypes")

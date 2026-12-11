@@ -4,6 +4,7 @@ use serde::Deserialize;
 use crate::dto::campaign_rules::CampaignRules;
 use crate::dto::conversion_tracking::ensure_offerable;
 use crate::dto::ensure;
+use crate::dto::geo::check_geos;
 use crate::entities::Campaign;
 use crate::helpers::validation::{is_click_url, CLICK_URL_ERROR};
 use crate::enums::*;
@@ -113,6 +114,7 @@ impl CreateCampaignWizardInput {
         validate_daily_cap_inr(self.daily_cap_inr)?;
         ensure_offerable(Some(self.pricing_model), Some(self.bid_strategy))?;
         self.rules().check()?;
+        check_geos(&self.geos)?;
         ensure(self.ads.len() <= 3, "Max 3 ads")?;
         for ad in &self.ads {
             ensure(is_click_url(&ad.click_url), CLICK_URL_ERROR)?;
