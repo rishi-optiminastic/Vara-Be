@@ -8,9 +8,8 @@ use serde_json::{json, Value};
 use crate::{
     auth::AdvertiserCtx,
     dto::creative::CreateCreativeInput,
-    entities::Creative,
     error::{AppError, AppResult},
-    helpers::{self, creatives::format_dims},
+    helpers::creative_insert,
     state::AppState,
 };
 
@@ -29,21 +28,14 @@ pub async fn create(
     if owns.is_none() {
         return Err(AppError::NotFound);
     }
-    let dims = format_dims(input.format);
-    let creative = sqlx::query_as::<_, Creative>(
-        r#"INSERT INTO creative (id, "campaignId", name, format, width, height, "assetUrl", "clickUrl", "createdAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW()) RETURNING *"#,
-    )
-    .bind(helpers::cuid())
-    .bind(&input.campaign_id)
-    .bind(&input.name)
-    .bind(input.format)
-    .bind(dims.width)
-    .bind(dims.height)
-    .bind(&input.asset_url)
-    .bind(&input.click_url)
-    .fetch_one(&state.db)
-    .await?;
+    let new = creative_insert::NewCreative {
+        campaign_id: &input.campaign_id,
+        name: &input.name,
+        format: input.format,
+        click_url: &input.click_url,
+    };
+    let mut conn = state.db.acquire().await?;
+    let creative = creative_insert::insert(&mut conn, &ctx.advertiser.id, (new, &input.content)).await?;
     Ok((StatusCode::CREATED, Json(json!({ "creative": creative }))))
 }
 

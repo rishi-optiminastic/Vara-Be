@@ -3,7 +3,7 @@ use serde::Deserialize;
 use crate::dto::ensure;
 use crate::enums::CreativeFormat;
 use crate::error::AppResult;
-use crate::helpers::validation::{is_click_url, is_url, CLICK_URL_ERROR};
+use crate::helpers::validation::{is_click_url, CLICK_URL_ERROR};
 
 #[derive(Debug, Deserialize)]
 pub struct CreateCreativeInput {
@@ -11,18 +11,18 @@ pub struct CreateCreativeInput {
     pub campaign_id: String,
     pub name: String,
     pub format: CreativeFormat,
-    #[serde(rename = "assetUrl")]
-    pub asset_url: String,
     #[serde(rename = "clickUrl")]
     pub click_url: String,
+    #[serde(flatten)]
+    pub content: crate::dto::creative_content::CreativeContent,
 }
 
 impl CreateCreativeInput {
     pub fn validate(&self) -> AppResult<()> {
         ensure(!self.campaign_id.is_empty(), "Campaign is required")?;
         ensure(!self.name.is_empty() && self.name.len() <= 120, "Name must be 1–120 chars")?;
-        ensure(is_url(&self.asset_url), "assetUrl must be a valid URL")?;
         ensure(is_click_url(&self.click_url), CLICK_URL_ERROR)?;
+        self.content.validate(self.format)?;
         Ok(())
     }
 }

@@ -92,13 +92,16 @@ pub async fn upload(
 ) -> AppResult<(StatusCode, Json<Value>)> {
     let name = q.clean_name()?;
     let media = check_file(&body)?;
-    let owns: Option<String> =
-        sqlx::query_scalar(r#"SELECT id FROM asset_folder WHERE id = $1 AND "advertiserId" = $2"#)
-            .bind(&q.folder_id)
-            .bind(&ctx.advertiser.id)
-            .fetch_optional(&state.db)
-            .await?;
-    owns.ok_or_else(|| AppError::Validation("Choose a folder".into()))?;
+    let folder = q.folder_id.as_deref().filter(|f| !f.is_empty());
+    if let Some(folder) = folder {
+        let owns: Option<String> =
+            sqlx::query_scalar(r#"SELECT id FROM asset_folder WHERE id = $1 AND "advertiserId" = $2"#)
+                .bind(folder)
+                .bind(&ctx.advertiser.id)
+                .fetch_optional(&state.db)
+                .await?;
+        owns.ok_or_else(|| AppError::Validation("Choose a folder".into()))?;
+    }
     let size = media::image_size(media.mime, &body).or_else(|| q.measured_size());
     let up = Upload { id: helpers::cuid(), name, media, size };
     let asset = store(&state, &ctx.advertiser.id, (&q, &up), &body).await?;
@@ -135,7 +138,7 @@ async fn store(state: &AppState, advertiser_id: &str, (q, up): (&UploadQuery, &U
     .bind(advertiser_id)
     .bind(up.media.asset_type)
     .bind(&up.name)
-    .bind(&q.folder_id)
+    .bind(q.folder_id.as_deref().filter(|f| !f.is_empty()))
     .bind(format!("/api/assets/{}/content", up.id))
     .bind(up.media.mime)
     .bind(bytes)

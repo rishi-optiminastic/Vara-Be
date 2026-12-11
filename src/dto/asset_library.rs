@@ -35,8 +35,9 @@ impl CreateFolderInput {
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UploadQuery {
-    #[serde(rename = "folderId")]
-    pub folder_id: String,
+    /// Optional: the campaign wizard uploads without a folder (audit #27).
+    #[serde(default, rename = "folderId")]
+    pub folder_id: Option<String>,
     pub name: String,
     #[serde(default)]
     pub width: Option<i32>,
@@ -74,7 +75,7 @@ mod tests {
     use super::*;
 
     fn q(name: &str) -> UploadQuery {
-        UploadQuery { folder_id: "f".into(), name: name.into(), width: Some(300), height: Some(0), duration_ms: None }
+        UploadQuery { folder_id: Some("f".into()), name: name.into(), width: Some(300), height: Some(0), duration_ms: None }
     }
 
     #[test]

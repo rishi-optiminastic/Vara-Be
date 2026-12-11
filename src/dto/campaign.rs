@@ -44,8 +44,9 @@ pub struct AdDraft {
     pub format: CreativeFormat,
     #[serde(rename = "clickUrl")]
     pub click_url: String,
-    #[serde(rename = "assetUrl")]
-    pub asset_url: String,
+    /// Size, image/video (link or library file) and native text parts.
+    #[serde(flatten)]
+    pub content: crate::dto::creative_content::CreativeContent,
 }
 
 /// The wizard's ad group: created with the campaign (audit #21/#23).
@@ -134,6 +135,7 @@ impl CreateCampaignWizardInput {
         ensure(self.ads.len() <= 3, "Max 3 ads")?;
         for ad in &self.ads {
             ensure(is_click_url(&ad.click_url), CLICK_URL_ERROR)?;
+            ad.content.validate(ad.format)?;
         }
         ensure(self.brand_safety_keywords.len() <= 50, "Max 50 keywords")?;
         Ok(())

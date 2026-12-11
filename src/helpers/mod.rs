@@ -3,6 +3,7 @@ pub mod ads;
 pub mod advertiser;
 pub mod asset_assignment;
 pub mod campaign_creatives;
+pub mod creative_insert;
 pub mod creatives;
 pub mod media;
 pub mod money;

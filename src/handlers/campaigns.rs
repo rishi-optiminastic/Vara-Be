@@ -17,7 +17,7 @@ use crate::{
     entities::{Campaign, MetricDaily, Targeting},
     enums::CampaignStatus,
     error::{AppError, AppResult},
-    helpers::{self, asset_assignment::{self, Target}, campaign_creatives, creatives::format_dims, money::inr_to_micros, wallet_escrow, wizard_ad_group},
+    helpers::{self, asset_assignment::{self, Target}, campaign_creatives, creative_insert, money::inr_to_micros, wallet_escrow, wizard_ad_group},
     state::AppState,
 };
 
@@ -117,21 +117,8 @@ pub async fn create(
     }
 
     for ad in &input.ads {
-        let dims = format_dims(ad.format);
-        sqlx::query(
-            r#"INSERT INTO creative (id, "campaignId", name, format, width, height, "assetUrl", "clickUrl", "createdAt")
-               VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NOW())"#,
-        )
-        .bind(helpers::cuid())
-        .bind(&campaign.id)
-        .bind(&ad.name)
-        .bind(ad.format)
-        .bind(dims.width)
-        .bind(dims.height)
-        .bind(&ad.asset_url)
-        .bind(&ad.click_url)
-        .execute(&mut *tx)
-        .await?;
+        let new = creative_insert::NewCreative { campaign_id: &campaign.id, name: &ad.name, format: ad.format, click_url: &ad.click_url };
+        creative_insert::insert(&mut tx, &ctx.advertiser.id, (new, &ad.content)).await?;
     }
     asset_assignment::replace(&mut tx, &ctx.advertiser.id, (Target::Campaign(&campaign.id), &input.assets)).await?;
     campaign_creatives::replace(&mut tx, &ctx.advertiser.id, (&campaign.id, &input.creative_ids)).await?;

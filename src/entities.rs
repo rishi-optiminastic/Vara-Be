@@ -199,6 +199,18 @@ pub struct Creative {
     #[sqlx(rename = "clickUrl")]
     #[serde(rename = "clickUrl")]
     pub click_url: String,
+    /// Native ads only (audit #26).
+    pub headline: Option<String>,
+    pub description: Option<String>,
+    #[sqlx(rename = "ctaText")]
+    #[serde(rename = "ctaText")]
+    pub cta_text: Option<String>,
+    #[sqlx(rename = "brandName")]
+    #[serde(rename = "brandName")]
+    pub brand_name: Option<String>,
+    #[sqlx(rename = "logoUrl")]
+    #[serde(rename = "logoUrl")]
+    pub logo_url: Option<String>,
     #[sqlx(rename = "createdAt")]
     #[serde(rename = "createdAt")]
     pub created_at: NaiveDateTime,
