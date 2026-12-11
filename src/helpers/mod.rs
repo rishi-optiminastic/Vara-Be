@@ -11,6 +11,7 @@ pub mod publisher_wallet;
 pub mod validation;
 pub mod wallet;
 pub mod wallet_escrow;
+pub mod wizard_ad_group;
 
 pub fn cuid() -> String {
     cuid::cuid().expect("failed to generate cuid")

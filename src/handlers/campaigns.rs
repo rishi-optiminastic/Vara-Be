@@ -17,7 +17,7 @@ use crate::{
     entities::{Campaign, MetricDaily, Targeting},
     enums::CampaignStatus,
     error::{AppError, AppResult},
-    helpers::{self, asset_assignment::{self, Target}, campaign_creatives, creatives::format_dims, money::inr_to_micros, wallet_escrow},
+    helpers::{self, asset_assignment::{self, Target}, campaign_creatives, creatives::format_dims, money::inr_to_micros, wallet_escrow, wizard_ad_group},
     state::AppState,
 };
 
@@ -110,6 +110,11 @@ pub async fn create(
     .bind(&input.device_types)
     .execute(&mut *tx)
     .await?;
+
+    if let Some(group) = &input.ad_group {
+        let targeting = wizard_ad_group::WizardTargeting { geos: &input.geos, device_types: &input.device_types };
+        wizard_ad_group::create(&mut tx, &campaign, group, targeting).await?;
+    }
 
     for ad in &input.ads {
         let dims = format_dims(ad.format);

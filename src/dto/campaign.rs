@@ -48,6 +48,15 @@ pub struct AdDraft {
     pub asset_url: String,
 }
 
+/// The wizard's ad group: created with the campaign (audit #21/#23).
+#[derive(Debug, Deserialize)]
+pub struct WizardAdGroup {
+    pub name: String,
+    /// Optional saved audience (must belong to the same advertiser).
+    #[serde(default, rename = "audienceId")]
+    pub audience_id: Option<String>,
+}
+
 fn default_status() -> CampaignStatus {
     CampaignStatus::Draft
 }
@@ -104,6 +113,9 @@ pub struct CreateCampaignWizardInput {
     /// Existing creatives (from other campaigns) to reuse.
     #[serde(default, rename = "creativeIds")]
     pub creative_ids: Vec<String>,
+    /// The ad group from the wizard's "Ad group" step; older clients omit it.
+    #[serde(default, rename = "adGroup")]
+    pub ad_group: Option<WizardAdGroup>,
 }
 
 impl CreateCampaignWizardInput {
@@ -115,6 +127,10 @@ impl CreateCampaignWizardInput {
         ensure_offerable(Some(self.pricing_model), Some(self.bid_strategy))?;
         self.rules().check()?;
         check_geos(&self.geos)?;
+        if let Some(g) = &self.ad_group {
+            let len = g.name.trim().chars().count();
+            ensure((2..=120).contains(&len), "Ad group name must be 2–120 chars")?;
+        }
         ensure(self.ads.len() <= 3, "Max 3 ads")?;
         for ad in &self.ads {
             ensure(is_click_url(&ad.click_url), CLICK_URL_ERROR)?;
