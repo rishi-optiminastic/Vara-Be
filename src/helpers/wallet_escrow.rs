@@ -10,6 +10,7 @@ use sqlx::PgPool;
 
 use crate::{
     error::{AppError, AppResult},
+    helpers::money::format_inr,
     ledger::{self, holds},
 };
 
@@ -21,13 +22,13 @@ async fn advertiser_of(db: &PgPool, campaign_id: &str) -> AppResult<String> {
         .ok_or(AppError::NotFound)
 }
 
-async fn hold_ctx(tx: &mut ledger::Tx<'_>, advertiser_id: &str, campaign_id: &str) -> AppResult<holds::CampaignHold> {
+async fn hold_ctx(
+    tx: &mut ledger::Tx<'_>,
+    advertiser_id: &str,
+    campaign_id: &str,
+) -> AppResult<holds::CampaignHold> {
     let (wallet_id, account) = ledger::lock_wallet(tx, advertiser_id).await?;
     Ok(holds::CampaignHold { campaign_id: campaign_id.to_string(), wallet_id, account })
-}
-
-fn inr(micros: i64) -> f64 {
-    micros as f64 / 1_000_000.0
 }
 
 /// Holds `max(0, budget - spent)` for the campaign. Idempotent: a campaign
@@ -52,9 +53,9 @@ pub async fn reserve_for_campaign(db: &PgPool, campaign_id: &str) -> AppResult<(
     let available = holds::available(&mut tx, &h.account).await?;
     if available < target {
         return Err(AppError::PaymentRequired(format!(
-            "Insufficient funds to activate. Need ₹{:.2}, available ₹{:.2}.",
-            inr(target),
-            inr(available.max(0))
+            "Insufficient funds to activate. Need {}, available {}.",
+            format_inr(target),
+            format_inr(available.max(0))
         )));
     }
     holds::set(&mut tx, &h, target).await?;
@@ -99,10 +100,11 @@ async fn has_drift(db: &PgPool, advertiser_id: &str) -> AppResult<bool> {
 /// cover an active campaign's full remaining budget, the hold is capped at
 /// what is available and a warning is logged.
 pub async fn reconcile_advertiser_reservations(db: &PgPool, advertiser_id: &str) -> AppResult<()> {
-    let has_wallet: bool = sqlx::query_scalar(r#"SELECT EXISTS (SELECT 1 FROM wallet WHERE "advertiserId" = $1)"#)
-        .bind(advertiser_id)
-        .fetch_one(db)
-        .await?;
+    let has_wallet: bool =
+        sqlx::query_scalar(r#"SELECT EXISTS (SELECT 1 FROM wallet WHERE "advertiserId" = $1)"#)
+            .bind(advertiser_id)
+            .fetch_one(db)
+            .await?;
     if !has_wallet || !has_drift(db, advertiser_id).await? {
         return Ok(());
     }
@@ -116,7 +118,11 @@ pub async fn reconcile_advertiser_reservations(db: &PgPool, advertiser_id: &str)
     .await?;
     for (id, status, budget, spent) in campaigns {
         let truth = if status == "ACTIVE" { (budget - spent).max(0) } else { 0 };
-        let h = holds::CampaignHold { campaign_id: id.clone(), wallet_id: wallet_id.clone(), account: account.clone() };
+        let h = holds::CampaignHold {
+            campaign_id: id.clone(),
+            wallet_id: wallet_id.clone(),
+            account: account.clone(),
+        };
         let (_, held) = holds::current(&mut tx, &id).await?;
         let room = held + holds::available(&mut tx, &account).await?.max(0);
         let target = truth.min(room);
@@ -131,7 +137,11 @@ pub async fn reconcile_advertiser_reservations(db: &PgPool, advertiser_id: &str)
 }
 
 /// Snaps the read-model columns to the ledger.
-async fn sync_mirrors(tx: &mut ledger::Tx<'_>, advertiser_id: &str, wallet_id: &str) -> AppResult<()> {
+async fn sync_mirrors(
+    tx: &mut ledger::Tx<'_>,
+    advertiser_id: &str,
+    wallet_id: &str,
+) -> AppResult<()> {
     sqlx::query(
         r#"UPDATE campaign c SET "reservedMicros" = COALESCE(t."amountMicros", 0)
            FROM campaign c2 LEFT JOIN ledger_transfer t ON t.id = c2."holdTransferId" AND t.status = 'pending'
