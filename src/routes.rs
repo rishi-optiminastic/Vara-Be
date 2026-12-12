@@ -135,5 +135,8 @@ pub fn build() -> Router<AppState> {
         .route("/api/page/ssp/payouts", get(handlers::page_data::ssp_payouts_page))
         .route("/api/page/ssp/statements/:id", get(handlers::page_data::ssp_statement_detail))
         .route("/api/me/dsp", get(handlers::page_data::me_dsp))
+        .route("/api/me/dsp/profile", patch(handlers::profile::update))
+        .route("/api/search", get(handlers::search::search))
+        .route("/api/notifications", get(handlers::notifications::list))
         .route("/api/me/ssp", get(handlers::page_data::me_ssp))
 }
