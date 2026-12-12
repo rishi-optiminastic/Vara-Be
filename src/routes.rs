@@ -138,5 +138,11 @@ pub fn build() -> Router<AppState> {
         .route("/api/me/dsp/profile", patch(handlers::profile::update))
         .route("/api/search", get(handlers::search::search))
         .route("/api/notifications", get(handlers::notifications::list))
+        .route(
+            "/api/campaign-draft",
+            get(handlers::campaign_draft::get)
+                .put(handlers::campaign_draft::put)
+                .delete(handlers::campaign_draft::delete),
+        )
         .route("/api/me/ssp", get(handlers::page_data::me_ssp))
 }

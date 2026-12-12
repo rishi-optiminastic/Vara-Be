@@ -19,6 +19,7 @@ pub mod payments;
 pub mod profile;
 pub mod search;
 pub mod notifications;
+pub mod campaign_draft;
 pub mod ssp_brand_safety;
 pub mod ssp_onboarding;
 pub mod ssp_payment_profile;

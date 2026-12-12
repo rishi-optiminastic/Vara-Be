@@ -123,6 +123,12 @@ pub async fn create(
     asset_assignment::replace(&mut tx, &ctx.advertiser.id, (Target::Campaign(&campaign.id), &input.assets)).await?;
     campaign_creatives::replace(&mut tx, &ctx.advertiser.id, (&campaign.id, &input.creative_ids)).await?;
 
+    // The wizard draft became this campaign, so it is no longer unfinished (audit #34).
+    sqlx::query(r#"DELETE FROM campaign_draft WHERE "advertiserId" = $1"#)
+        .bind(&ctx.advertiser.id)
+        .execute(&mut *tx)
+        .await?;
+
     tx.commit().await?;
 
     // Reserve budget from the wallet when the campaign starts ACTIVE.
