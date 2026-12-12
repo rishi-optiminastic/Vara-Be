@@ -111,13 +111,23 @@ pub async fn create(
     .execute(&mut *tx)
     .await?;
 
-    if let Some(group) = &input.ad_group {
-        let targeting = wizard_ad_group::WizardTargeting { geos: &input.geos, device_types: &input.device_types };
-        wizard_ad_group::create(&mut tx, &campaign, group, targeting).await?;
-    }
+    let ad_group_id = match &input.ad_group {
+        Some(group) => {
+            let targeting = wizard_ad_group::WizardTargeting { geos: &input.geos, device_types: &input.device_types };
+            Some(wizard_ad_group::create(&mut tx, &campaign, group, targeting).await?)
+        }
+        None => None,
+    };
 
+    // The wizard's ads go into the ad group it created (audit #23); without one they serve campaign-wide.
     for ad in &input.ads {
-        let new = creative_insert::NewCreative { campaign_id: &campaign.id, name: &ad.name, format: ad.format, click_url: &ad.click_url };
+        let new = creative_insert::NewCreative {
+            campaign_id: &campaign.id,
+            ad_group_id: ad_group_id.as_deref(),
+            name: &ad.name,
+            format: ad.format,
+            click_url: &ad.click_url,
+        };
         creative_insert::insert(&mut tx, &ctx.advertiser.id, (new, &ad.content)).await?;
     }
     asset_assignment::replace(&mut tx, &ctx.advertiser.id, (Target::Campaign(&campaign.id), &input.assets)).await?;

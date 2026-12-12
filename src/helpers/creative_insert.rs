@@ -12,6 +12,8 @@ use crate::helpers::{self, creatives::{fits, size_for, Dims}, validation::is_url
 
 pub struct NewCreative<'a> {
     pub campaign_id: &'a str,
+    /// The ad group it belongs to, or `None` to serve in every ad group of the campaign (audit #23).
+    pub ad_group_id: Option<&'a str>,
     pub name: &'a str,
     pub format: CreativeFormat,
     pub click_url: &'a str,
@@ -72,8 +74,22 @@ async fn logo_url(conn: &mut PgConnection, advertiser_id: &str, native: &NativeF
     Ok(file.url)
 }
 
+/// An ad may only be placed in an ad group of its own campaign (audit #23).
+pub async fn ensure_ad_group_in_campaign(conn: &mut PgConnection, ad_group_id: &str, campaign_id: &str) -> AppResult<()> {
+    let found: Option<String> =
+        sqlx::query_scalar(r#"SELECT id FROM ad_group WHERE id = $1 AND "campaignId" = $2"#)
+            .bind(ad_group_id)
+            .bind(campaign_id)
+            .fetch_optional(&mut *conn)
+            .await?;
+    found.map(|_| ()).ok_or_else(|| AppError::Validation("Pick an ad group from this ad's campaign".into()))
+}
+
 pub async fn insert(conn: &mut PgConnection, advertiser_id: &str, (c, content): (NewCreative<'_>, &CreativeContent)) -> AppResult<Creative> {
     content.validate(c.format)?;
+    if let Some(group) = c.ad_group_id {
+        ensure_ad_group_in_campaign(conn, group, c.campaign_id).await?;
+    }
     let slot = size_for(c.format, content.size.as_deref())?;
     let asset_url = media_url(conn, advertiser_id, (c.format, content, slot)).await?;
     let native = content.native.as_ref().filter(|_| c.format == CreativeFormat::Native);
@@ -83,12 +99,13 @@ pub async fn insert(conn: &mut PgConnection, advertiser_id: &str, (c, content): 
     };
     let trimmed = |f: fn(&NativeFields) -> &String| native.map(|n| f(n).trim().to_string());
     let creative = sqlx::query_as::<_, Creative>(
-        r#"INSERT INTO creative (id, "campaignId", name, format, width, height, "assetUrl", "clickUrl",
+        r#"INSERT INTO creative (id, "campaignId", "adGroupId", name, format, width, height, "assetUrl", "clickUrl",
                                  headline, description, "ctaText", "brandName", "logoUrl", "createdAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, NOW()) RETURNING *"#,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, NOW()) RETURNING *"#,
     )
     .bind(helpers::cuid())
     .bind(c.campaign_id)
+    .bind(c.ad_group_id)
     .bind(c.name)
     .bind(c.format)
     .bind(slot.width)

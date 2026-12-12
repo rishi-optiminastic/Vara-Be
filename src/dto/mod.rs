@@ -35,3 +35,4 @@ pub fn ensure(cond: bool, msg: &str) -> Result<(), AppError> {
 }
 pub mod creative_content;
 pub mod campaign_draft;
+pub mod billing;

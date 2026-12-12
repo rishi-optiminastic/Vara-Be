@@ -53,6 +53,7 @@ pub fn build() -> Router<AppState> {
         // Creatives (legacy single-asset model)
         .route("/api/creatives", post(handlers::creatives::create))
         .route("/api/creatives/:id", delete(handlers::creatives::delete))
+        .route("/api/creatives/:id/ad-group", put(handlers::creatives::set_ad_group))
         // Assets (multi-format ads: reusable image/video/text primitives)
         .route("/api/assets", get(handlers::assets::list))
         .route("/api/assets/text", post(handlers::assets::create_text))
@@ -138,6 +139,11 @@ pub fn build() -> Router<AppState> {
         .route("/api/me/dsp/profile", patch(handlers::profile::update))
         .route("/api/search", get(handlers::search::search))
         .route("/api/notifications", get(handlers::notifications::list))
+        .route(
+            "/api/billing/profile",
+            get(handlers::billing::get_profile).put(handlers::billing::put_profile),
+        )
+        .route("/api/billing/documents", get(handlers::billing::list_documents))
         .route(
             "/api/campaign-draft",
             get(handlers::campaign_draft::get)

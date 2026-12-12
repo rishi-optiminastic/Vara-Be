@@ -27,13 +27,14 @@ async fn ensure_audience_owned(tx: &mut Tx<'_>, advertiser_id: &str, audience_id
     owned.map(|_| ()).ok_or_else(|| AppError::Validation("Audience not found".into()))
 }
 
-/// Inserts the ad group and its targeting for a just-created campaign.
+/// Inserts the ad group and its targeting for a just-created campaign and
+/// returns its id, so the wizard's ads can be placed in it (audit #23).
 pub async fn create(
     tx: &mut Tx<'_>,
     campaign: &Campaign,
     group: &WizardAdGroup,
     targeting: WizardTargeting<'_>,
-) -> AppResult<()> {
+) -> AppResult<String> {
     if let Some(aid) = &group.audience_id {
         ensure_audience_owned(tx, &campaign.advertiser_id, aid).await?;
     }
@@ -65,5 +66,5 @@ pub async fn create(
     .bind(targeting.device_types)
     .execute(&mut **tx)
     .await?;
-    Ok(())
+    Ok(id)
 }

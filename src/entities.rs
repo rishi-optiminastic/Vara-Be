@@ -189,6 +189,10 @@ pub struct Creative {
     #[sqlx(rename = "campaignId")]
     #[serde(rename = "campaignId")]
     pub campaign_id: String,
+    /// The ad group it belongs to; `None` serves in every ad group of the campaign (audit #23).
+    #[sqlx(rename = "adGroupId")]
+    #[serde(rename = "adGroupId")]
+    pub ad_group_id: Option<String>,
     pub name: String,
     pub format: CreativeFormat,
     pub width: i32,
