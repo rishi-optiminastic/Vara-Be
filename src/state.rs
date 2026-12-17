@@ -15,4 +15,6 @@ pub struct AppState {
     pub site_fetch: crate::site_fetch::SiteFetcher,
     /// Public URL of the Varaads ad tag (AD_TAG_URL).
     pub ad_tag_url: Arc<str>,
+    /// Google Ads import; None when its settings are missing.
+    pub google_ads: Option<Arc<crate::google_ads::GoogleAds>>,
 }

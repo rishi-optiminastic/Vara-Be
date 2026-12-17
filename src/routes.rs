@@ -145,6 +145,16 @@ pub fn build() -> Router<AppState> {
         )
         .route("/api/billing/documents", get(handlers::billing::list_documents))
         .route(
+            "/api/integrations/google-ads",
+            get(handlers::google_ads::status).delete(handlers::google_ads::disconnect),
+        )
+        .route("/api/integrations/google-ads/connect", post(handlers::google_ads::connect))
+        .route("/api/integrations/google-ads/callback", get(handlers::google_ads::callback))
+        .route("/api/integrations/google-ads/accounts/refresh", post(handlers::google_ads::refresh_accounts))
+        .route("/api/integrations/google-ads/accounts/:id", put(handlers::google_ads::set_import))
+        .route("/api/integrations/google-ads/accounts/:id/import", post(handlers::google_ads::import_now))
+        .route("/api/integrations/google-ads/campaigns/:id/copy", post(handlers::google_ads::copy_campaign))
+        .route(
             "/api/campaign-draft",
             get(handlers::campaign_draft::get)
                 .put(handlers::campaign_draft::put)

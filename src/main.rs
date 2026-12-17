@@ -5,6 +5,7 @@ mod dto;
 mod entities;
 mod enums;
 mod error;
+mod google_ads;
 mod handlers;
 mod helpers;
 mod jobs;
@@ -70,12 +71,20 @@ async fn main() {
             .filter(|u| u.starts_with("https://") || u.starts_with("http://"))
             .unwrap_or_else(|| "https://ads.varaads.com/tag.js".to_string())
             .into(),
+        google_ads: google_ads::GoogleAds::from_env(),
     };
     match state.razorpay.as_deref() {
         Some(r) => tracing::info!(webhook_secret = r.has_webhook_secret(), "razorpay top-ups enabled"),
         None => tracing::warn!("RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET not set; wallet top-ups disabled"),
     }
     jobs::spawn(state.clone());
+    match state.google_ads.clone() {
+        Some(g) => {
+            tracing::info!("google ads import enabled");
+            google_ads::job::spawn(state.db.clone(), g);
+        }
+        None => tracing::warn!("GOOGLE_ADS_* or INTEGRATIONS_ENCRYPTION_KEY not set; google ads import disabled"),
+    }
 
     let cors = CorsLayer::new()
         .allow_origin(allowed_origins)

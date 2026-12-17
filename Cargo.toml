@@ -43,6 +43,9 @@ sha2 = "0.10"
 base64 = "0.22"
 # Razorpay API (orders, payments). rustls only, no OpenSSL.
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+# AES-256-GCM for stored OAuth refresh tokens, random state/PKCE values. Already
+# in the tree through rustls; listed here so we use it directly.
+ring = "0.17"
 
 [profile.release]
 opt-level = 3
