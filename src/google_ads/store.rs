@@ -89,6 +89,24 @@ pub async fn mark_needs_reconnect(db: &PgPool, connection: &str) -> AppResult<()
     Ok(())
 }
 
+/// Saves (or clears) the note about accounts Google refused during discovery.
+/// Only on an ACTIVE connection: a reconnect message is never overwritten.
+pub async fn set_discovery_note(db: &PgPool, connection: &str, skipped: &[String]) -> AppResult<()> {
+    let note = (!skipped.is_empty()).then(|| {
+        let all = format!("Google listed accounts it won't open yet: {}", skipped.join("; "));
+        all.chars().take(600).collect::<String>()
+    });
+    sqlx::query(
+        r#"UPDATE google_ads_connection SET "lastError" = $2, "updatedAt" = NOW()
+           WHERE id = $1 AND status = 'ACTIVE'"#,
+    )
+    .bind(connection)
+    .bind(note)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
 /// Removes the connection and everything imported through it. Returns the
 /// encrypted token (if any) so the caller can ask Google to revoke it.
 pub async fn delete_connection(db: &PgPool, advertiser: &str) -> AppResult<Option<String>> {

@@ -108,8 +108,9 @@ pub async fn callback(
     let connection = store::upsert_connection(&state.db, &adv, &user, email.as_deref(), &enc).await?;
     // Finding accounts can fail on its own (e.g. no Google Ads account yet); the
     // connection still stands and the settings page offers "Find accounts" again.
-    if let Ok(found) = accounts::discover(&g.client, &tokens.access_token).await {
-        store::replace_accounts(&state.db, &connection, &found).await?;
+    if let Ok(d) = accounts::discover(&g.client, &tokens.access_token).await {
+        store::replace_accounts(&state.db, &connection, &d.accounts).await?;
+        store::set_discovery_note(&state.db, &connection, &d.skipped).await?;
     }
     Ok(back("connected"))
 }
@@ -152,12 +153,13 @@ pub async fn refresh_accounts(State(state): State<AppState>, ctx: AdvertiserCtx)
         Ok(access) => accounts::discover(&g.client, &access).await,
         Err(e) => Err(e),
     };
-    let found = match found {
-        Ok(f) => f,
+    let d = match found {
+        Ok(d) => d,
         Err(e) => return Err(google_error(&state.db, &conn.id, e).await),
     };
-    store::replace_accounts(&state.db, &conn.id, &found).await?;
-    Ok(Json(json!({ "found": found.len() })))
+    store::replace_accounts(&state.db, &conn.id, &d.accounts).await?;
+    store::set_discovery_note(&state.db, &conn.id, &d.skipped).await?;
+    Ok(Json(json!({ "found": d.accounts.len(), "skipped": d.skipped })))
 }
 
 #[derive(Deserialize)]
