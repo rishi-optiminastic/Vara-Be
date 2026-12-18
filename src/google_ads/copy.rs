@@ -8,20 +8,17 @@ use std::collections::HashMap;
 
 use chrono::Utc;
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use sqlx::Row;
 
-use super::{
-    copy_map::{self, AdPlan, SourceAd, SourceCampaign, SourceImage},
-    images::{Downloaded, ImageFetcher},
-};
+use super::copy_map::{self, SourceAd, SourceCampaign, SourceImage};
+pub use crate::ads_import::draft::CopyRequest;
 use crate::{
-    dto::{campaign::WizardAdGroup, creative_content::{CreativeContent, NativeFields}},
-    entities::Campaign,
-    enums::{CampaignStatus, Pacing, Vertical},
+    ads_import::{
+        draft::{self, Draft, ReadyAd},
+        images::{self, Downloaded, ImageFetcher},
+    },
     error::{AppError, AppResult},
-    helpers::{self, creative_insert, creatives::Dims, wizard_ad_group},
-    ledger::Tx,
+    helpers::creatives::Dims,
     state::AppState,
 };
 
@@ -127,13 +124,7 @@ async fn load_images(state: &AppState, account: &str) -> AppResult<HashMap<Strin
         .collect())
 }
 
-/// Each planned ad with its group index, after downloading its images.
-struct Ready {
-    group: usize,
-    plan: AdPlan,
-}
-
-async fn prepare_ads(src: &Source, fetcher: &ImageFetcher, notes: &mut Vec<String>) -> (Vec<Ready>, HashMap<String, Downloaded>) {
+async fn prepare_ads(src: &Source, fetcher: &ImageFetcher, notes: &mut Vec<String>) -> (Vec<ReadyAd>, HashMap<String, Downloaded>) {
     let mut ready = Vec::new();
     let mut files: HashMap<String, Downloaded> = HashMap::new();
     let lookup = |id: &str| src.images.get(id).cloned();
@@ -168,93 +159,10 @@ async fn prepare_ads(src: &Source, fetcher: &ImageFetcher, notes: &mut Vec<Strin
         }
         match failed {
             Some(why) => notes.push(format!("{}: {why}.", plan.name)),
-            None => ready.push(Ready { group, plan }),
+            None => ready.push(ReadyAd { group, plan }),
         }
     }
     (ready, files)
-}
-
-async fn folder(tx: &mut Tx<'_>, advertiser: &str) -> AppResult<String> {
-    let id: String = sqlx::query_scalar(
-        r#"INSERT INTO asset_folder (id, "advertiserId", name, "createdAt", "updatedAt") VALUES ($1, $2, $3, NOW(), NOW())
-           ON CONFLICT ("advertiserId", name) DO UPDATE SET "updatedAt" = NOW() RETURNING id"#,
-    )
-    .bind(helpers::cuid())
-    .bind(advertiser)
-    .bind(FOLDER)
-    .fetch_one(&mut **tx)
-    .await?;
-    Ok(id)
-}
-
-/// Saves the downloaded images in the Asset library; returns url -> asset id.
-async fn save_images(tx: &mut Tx<'_>, advertiser: &str, (files, campaign): (&HashMap<String, Downloaded>, &str)) -> AppResult<HashMap<String, String>> {
-    let folder = folder(tx, advertiser).await?;
-    let mut ids = HashMap::new();
-    for (n, (url, d)) in files.iter().enumerate() {
-        let id = helpers::cuid();
-        let name: String = format!("{campaign} · image {}", n + 1).chars().take(120).collect();
-        sqlx::query(
-            r#"INSERT INTO asset (id, "advertiserId", "type", status, name, "folderId", "fileUrl", "fileMimeType",
-                                  "fileBytes", width, height, "createdAt", "updatedAt")
-               VALUES ($1, $2, 'IMAGE', 'PENDING_REVIEW', $3, $4, $5, $6, $7, $8, $9, NOW(), NOW())"#,
-        )
-        .bind(&id).bind(advertiser).bind(&name).bind(&folder).bind(format!("/api/assets/{id}/content"))
-        .bind(d.mime).bind(d.bytes.len() as i32).bind(d.size.0).bind(d.size.1)
-        .execute(&mut **tx)
-        .await?;
-        let digest: String = Sha256::digest(&d.bytes).iter().map(|b| format!("{b:02x}")).collect();
-        sqlx::query(r#"INSERT INTO asset_blob ("assetId", data, sha256) VALUES ($1, $2, $3)"#)
-            .bind(&id).bind(&d.bytes).bind(digest)
-            .execute(&mut **tx)
-            .await?;
-        ids.insert(url.clone(), id);
-    }
-    Ok(ids)
-}
-
-pub struct CopyRequest {
-    pub vertical: Vertical,
-    pub budget_micros: i64,
-}
-
-async fn insert_campaign(tx: &mut Tx<'_>, advertiser: &str, (src, plan, req): (&Source, &copy_map::CampaignPlan, &CopyRequest)) -> AppResult<Campaign> {
-    let name: String = src.campaign.name.trim().chars().take(120).collect();
-    let name = if name.chars().count() < 2 { format!("Google campaign {}", src.google_id) } else { name };
-    let campaign = sqlx::query_as::<_, Campaign>(
-        r#"INSERT INTO campaign (id, "advertiserId", name, description, vertical, objective, status, "pricingModel",
-             "bidStrategy", pacing, "budgetMicros", "dailyCapMicros", "bidMicros", "startDate", "endDate",
-             "brandSafetyKeywords", "createdAt", "updatedAt")
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, '{}', NOW(), NOW()) RETURNING *"#,
-    )
-    .bind(helpers::cuid()).bind(advertiser).bind(&name)
-    .bind(format!("Copied from Google Ads ({}, campaign {}).", src.account, src.google_id))
-    .bind(req.vertical).bind(plan.objective).bind(CampaignStatus::Draft).bind(plan.pricing).bind(plan.strategy)
-    .bind(Pacing::Standard).bind(req.budget_micros).bind(plan.daily_cap_micros).bind(plan.bid_micros)
-    .bind(plan.start).bind(plan.end)
-    .fetch_one(&mut **tx)
-    .await?;
-    sqlx::query(r#"INSERT INTO targeting (id, "campaignId", geos, "deviceTypes") VALUES ($1, $2, $3, $4)"#)
-        .bind(helpers::cuid()).bind(&campaign.id).bind(&plan.geos).bind(&plan.devices)
-        .execute(&mut **tx)
-        .await?;
-    Ok(campaign)
-}
-
-fn content(plan: &AdPlan, assets: &HashMap<String, String>) -> CreativeContent {
-    CreativeContent {
-        size: Some(format!("{}x{}", plan.slot.width, plan.slot.height)),
-        asset_url: String::new(),
-        asset_id: assets.get(&plan.image_url).cloned(),
-        native: plan.native.as_ref().map(|n| NativeFields {
-            headline: n.headline.clone(),
-            description: n.description.clone(),
-            cta_text: n.cta.clone(),
-            brand_name: n.brand.clone(),
-            logo_url: String::new(),
-            logo_asset_id: assets.get(&n.logo_url).cloned(),
-        }),
-    }
 }
 
 /// Creates the draft. Returns the new campaign id, counts and notes.
@@ -265,37 +173,24 @@ pub async fn copy(state: &AppState, advertiser: &str, (id, req): (&str, CopyRequ
     }
     let plan = copy_map::plan_campaign(&src.campaign, req.budget_micros, Utc::now().date_naive());
     let mut notes = plan.notes.clone();
-    let (ready, files) = prepare_ads(&src, &ImageFetcher::from_env(), &mut notes).await;
-    let mut tx = state.db.begin().await?;
-    let campaign = insert_campaign(&mut tx, advertiser, (&src, &plan, &req)).await?;
-    let assets = save_images(&mut tx, advertiser, (&files, &campaign.name)).await?;
-    let mut group_ids = Vec::new();
-    for g in &src.groups {
-        let name: String = g.name.trim().chars().take(120).collect();
-        let name = if name.chars().count() < 2 { "Ad group".to_string() } else { name };
-        let targeting = wizard_ad_group::WizardTargeting { geos: &plan.geos, device_types: &plan.devices };
-        let group = WizardAdGroup { name, audience_id: None };
-        group_ids.push(wizard_ad_group::create(&mut tx, &campaign, &group, targeting).await?);
-    }
-    let mut ads = 0;
-    for r in &ready {
-        let new = creative_insert::NewCreative {
-            campaign_id: &campaign.id,
-            ad_group_id: group_ids.get(r.group).map(String::as_str),
-            name: &r.plan.name,
-            format: r.plan.format,
-            click_url: &r.plan.click_url,
-        };
-        match creative_insert::insert(&mut tx, advertiser, (new, &content(&r.plan, &assets))).await {
-            Ok(_) => ads += 1,
-            Err(AppError::Validation(why)) => notes.push(format!("{}: {why}", r.plan.name)),
-            Err(e) => return Err(e),
-        }
-    }
+    let (ads, files) = prepare_ads(&src, &ImageFetcher::from_env(&images::GOOGLE), &mut notes).await;
+    let d = Draft {
+        advertiser,
+        name: &src.campaign.name,
+        fallback_name: format!("Google campaign {}", src.google_id),
+        description: format!("Copied from Google Ads ({}, campaign {}).", src.account, src.google_id),
+        folder: FOLDER,
+        plan: &plan,
+        groups: src.groups.iter().map(|g| g.name.clone()).collect(),
+        ads,
+        files,
+    };
+    let mut w = draft::write(state, d, &req).await?;
+    notes.append(&mut w.notes);
     sqlx::query(r#"UPDATE google_ads_campaign SET "copiedCampaignId" = $2, "copiedAt" = NOW() WHERE id = $1"#)
-        .bind(id).bind(&campaign.id)
-        .execute(&mut *tx)
+        .bind(id).bind(&w.campaign_id)
+        .execute(&mut *w.tx)
         .await?;
-    tx.commit().await?;
-    Ok(json!({ "campaignId": campaign.id, "adGroups": group_ids.len(), "ads": ads, "notes": notes }))
+    w.tx.commit().await?;
+    Ok(json!({ "campaignId": w.campaign_id, "adGroups": w.ad_groups, "ads": w.ads, "notes": notes }))
 }

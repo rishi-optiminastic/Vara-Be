@@ -155,6 +155,16 @@ pub fn build() -> Router<AppState> {
         .route("/api/integrations/google-ads/accounts/:id/import", post(handlers::google_ads::import_now))
         .route("/api/integrations/google-ads/campaigns/:id/copy", post(handlers::google_ads::copy_campaign))
         .route(
+            "/api/integrations/meta-ads",
+            get(handlers::meta_ads::status).delete(handlers::meta_ads::disconnect),
+        )
+        .route("/api/integrations/meta-ads/connect", post(handlers::meta_ads::connect))
+        .route("/api/integrations/meta-ads/callback", get(handlers::meta_ads::callback))
+        .route("/api/integrations/meta-ads/accounts/refresh", post(handlers::meta_ads::refresh_accounts))
+        .route("/api/integrations/meta-ads/accounts/:id", put(handlers::meta_ads::set_import))
+        .route("/api/integrations/meta-ads/accounts/:id/import", post(handlers::meta_ads::import_now))
+        .route("/api/integrations/meta-ads/campaigns/:id/copy", post(handlers::meta_ads::copy_campaign))
+        .route(
             "/api/campaign-draft",
             get(handlers::campaign_draft::get)
                 .put(handlers::campaign_draft::put)

@@ -5,11 +5,13 @@ mod dto;
 mod entities;
 mod enums;
 mod error;
+mod ads_import;
 mod google_ads;
 mod handlers;
 mod helpers;
 mod jobs;
 mod ledger;
+mod meta_ads;
 mod razorpay;
 mod recon;
 mod routes;
@@ -72,6 +74,7 @@ async fn main() {
             .unwrap_or_else(|| "https://ads.varaads.com/tag.js".to_string())
             .into(),
         google_ads: google_ads::GoogleAds::from_env(),
+        meta_ads: meta_ads::MetaAds::from_env(),
     };
     match state.razorpay.as_deref() {
         Some(r) => tracing::info!(webhook_secret = r.has_webhook_secret(), "razorpay top-ups enabled"),
@@ -84,6 +87,13 @@ async fn main() {
             google_ads::job::spawn(state.db.clone(), g);
         }
         None => tracing::warn!("GOOGLE_ADS_* or INTEGRATIONS_ENCRYPTION_KEY not set; google ads import disabled"),
+    }
+    match state.meta_ads.clone() {
+        Some(m) => {
+            tracing::info!(via = if m.uses_composio() { "composio" } else { "meta app" }, "meta ads import enabled");
+            meta_ads::job::spawn(state.db.clone(), m);
+        }
+        None => tracing::warn!("META_ADS_REDIRECT_URI, INTEGRATIONS_ENCRYPTION_KEY and COMPOSIO_* or META_APP_* not set; meta ads import disabled"),
     }
 
     let cors = CorsLayer::new()

@@ -17,4 +17,6 @@ pub struct AppState {
     pub ad_tag_url: Arc<str>,
     /// Google Ads import; None when its settings are missing.
     pub google_ads: Option<Arc<crate::google_ads::GoogleAds>>,
+    /// Meta Ads import; None when its settings are missing.
+    pub meta_ads: Option<Arc<crate::meta_ads::MetaAds>>,
 }

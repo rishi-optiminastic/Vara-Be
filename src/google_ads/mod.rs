@@ -7,7 +7,6 @@ pub mod client;
 pub mod copy;
 pub mod copy_map;
 pub mod crypto;
-pub mod images;
 pub mod job;
 pub mod rows;
 pub mod store;

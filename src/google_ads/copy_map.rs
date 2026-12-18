@@ -2,19 +2,16 @@
 //! bidding, budget, dates, countries, devices and which ads can be copied.
 //! Anything that can't carry over becomes a plain-language note.
 
-use chrono::{NaiveDate, NaiveDateTime};
+use chrono::NaiveDate;
 use serde_json::Value;
 
+pub use crate::ads_import::plan::{label, AdPlan, CampaignPlan, NativePlan};
 use crate::{
-    dto::geo::is_country,
-    enums::{BidStrategy, CreativeFormat, DeviceType, Objective, PricingModel},
-    helpers::creatives::{allowed_sizes, fits, Dims},
+    ads_import::plan::{self, cut, first_fitting, slot_for, Basics, Bidding},
+    enums::{BidStrategy, CreativeFormat, Objective, PricingModel},
+    helpers::creatives::Dims,
     helpers::validation::is_click_url,
 };
-
-const MICROS: i64 = 1_000_000;
-const DEFAULT_CPC_INR: i64 = 10;
-const DEFAULT_CPM_INR: i64 = 100;
 
 pub struct SourceCampaign {
     pub name: String,
@@ -32,25 +29,11 @@ pub struct SourceCampaign {
     pub cpm_bid_micros: Option<i64>,
 }
 
-#[derive(Debug, PartialEq)]
-pub struct CampaignPlan {
-    pub objective: Objective,
-    pub pricing: PricingModel,
-    pub strategy: BidStrategy,
-    pub bid_micros: i64,
-    pub daily_cap_micros: Option<i64>,
-    pub start: NaiveDateTime,
-    pub end: Option<NaiveDateTime>,
-    pub geos: Vec<String>,
-    pub devices: Vec<DeviceType>,
-    pub notes: Vec<String>,
-}
-
 pub fn is_search(channel: &str) -> bool {
     channel == "SEARCH"
 }
 
-fn bidding(google: &str, notes: &mut Vec<String>) -> (Objective, PricingModel, BidStrategy) {
+fn bidding(google: &str, notes: &mut Vec<String>) -> Bidding {
     match google {
         "MAXIMIZE_CONVERSIONS" | "TARGET_CPA" | "MAXIMIZE_CONVERSION_VALUE" | "TARGET_ROAS" => {
             notes.push("Conversion bidding isn't available on Varaads yet, so bidding is automatic cost-per-click.".into());
@@ -68,110 +51,23 @@ fn bidding(google: &str, notes: &mut Vec<String>) -> (Objective, PricingModel, B
     }
 }
 
-/// "MAXIMIZE_CLICKS" -> "maximize clicks"
-pub fn label(e: &str) -> String {
-    e.to_lowercase().replace('_', " ")
-}
-
-fn bid(src: &SourceCampaign, pricing: PricingModel, notes: &mut Vec<String>) -> i64 {
-    let (google, default_inr) = match pricing {
-        PricingModel::Cpm => (src.cpm_bid_micros, DEFAULT_CPM_INR),
-        _ => (src.cpc_bid_micros, DEFAULT_CPC_INR),
-    };
-    match google.filter(|_| src.currency == "INR") {
-        Some(m) => m.clamp(MICROS, 10_000 * MICROS),
-        None => {
-            notes.push(format!("Bid set to ₹{default_inr}. Check it before launching."));
-            default_inr * MICROS
-        }
-    }
-}
-
-fn daily_cap(src: &SourceCampaign, budget_micros: i64, notes: &mut Vec<String>) -> Option<i64> {
-    if src.currency != "INR" {
-        notes.push(format!("The Google budget is in {}; Varaads budgets are in rupees, so no daily cap was set.", src.currency));
-        return None;
-    }
-    let daily = src.budget_micros.filter(|_| src.budget_period.as_deref() != Some("CUSTOM_PERIOD"))?;
-    if daily < 100 * MICROS {
-        notes.push("Google's daily budget is under ₹100, the Varaads minimum daily cap, so no cap was set.".into());
-        return None;
-    }
-    if daily > budget_micros {
-        notes.push("Google's daily budget is more than the total budget you chose, so no daily cap was set.".into());
-        return None;
-    }
-    Some(daily)
-}
-
-fn dates(src: &SourceCampaign, today: NaiveDate, notes: &mut Vec<String>) -> (NaiveDateTime, Option<NaiveDateTime>) {
-    let parse = |s: &Option<String>| s.as_deref().and_then(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").ok());
-    let start = parse(&src.start).filter(|d| *d > today).unwrap_or(today);
-    let end = match parse(&src.end) {
-        Some(e) if e > start => Some(e),
-        Some(_) => {
-            notes.push("Google's end date has passed, so the copy has no end date.".into());
-            None
-        }
-        None => None,
-    };
-    let at = |d: NaiveDate| d.and_hms_opt(0, 0, 0).expect("valid midnight");
-    (at(start), end.map(|d| d.and_hms_opt(23, 59, 59).expect("valid time")))
-}
-
-fn geos(src: &SourceCampaign, notes: &mut Vec<String>) -> Vec<String> {
-    let (mut out, mut narrowed, mut excluded, mut unknown) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-    for l in &src.locations {
-        let name = l.get("name").and_then(Value::as_str).unwrap_or("").replace(',', ", ");
-        let cc = l.get("countryCode").and_then(Value::as_str).unwrap_or("");
-        if l.get("negative").and_then(Value::as_bool).unwrap_or(false) {
-            excluded.push(name);
-        } else if !is_country(cc) {
-            unknown.push(name);
-        } else {
-            if name.contains(',') {
-                narrowed.push(name);
-            }
-            if !out.iter().any(|c: &String| c == cc) {
-                out.push(cc.to_string());
-            }
-        }
-    }
-    if !narrowed.is_empty() {
-        notes.push(format!("Varaads targets whole countries, so these became their country: {}.", narrowed.join("; ")));
-    }
-    if !excluded.is_empty() {
-        notes.push(format!("Excluded locations aren't supported and were left out: {}.", excluded.join("; ")));
-    }
-    if !unknown.is_empty() {
-        notes.push(format!("These locations couldn't be matched to a country: {}.", unknown.join("; ")));
-    }
-    out
-}
-
-fn devices(src: &SourceCampaign, notes: &mut Vec<String>) -> Vec<DeviceType> {
-    let off = |d: &str| src.excluded_devices.iter().any(|x| x == d);
-    match (off("DESKTOP"), off("MOBILE")) {
-        (true, false) => vec![DeviceType::Mobile],
-        (false, true) => vec![DeviceType::Desktop],
-        (true, true) => {
-            notes.push("Google had both computers and phones switched off; the copy shows on all devices.".into());
-            Vec::new()
-        }
-        (false, false) => Vec::new(),
-    }
-}
-
 /// The draft's settings for a total budget the advertiser chose (in micros).
 pub fn plan_campaign(src: &SourceCampaign, budget_micros: i64, today: NaiveDate) -> CampaignPlan {
     let mut notes = Vec::new();
-    let (objective, pricing, strategy) = bidding(&src.bidding, &mut notes);
-    let bid_micros = bid(src, pricing, &mut notes);
-    let daily_cap_micros = daily_cap(src, budget_micros, &mut notes);
-    let (start, end) = dates(src, today, &mut notes);
-    let geos = geos(src, &mut notes);
-    let devices = devices(src, &mut notes);
-    CampaignPlan { objective, pricing, strategy, bid_micros, daily_cap_micros, start, end, geos, devices, notes }
+    let b = bidding(&src.bidding, &mut notes);
+    let basics = Basics {
+        platform: "Google",
+        budget_micros: src.budget_micros,
+        budget_is_total: src.budget_period.as_deref() == Some("CUSTOM_PERIOD"),
+        start: src.start.as_deref(),
+        end: src.end.as_deref(),
+        currency: &src.currency,
+        locations: &src.locations,
+        excluded_devices: &src.excluded_devices,
+        cpc_bid_micros: src.cpc_bid_micros,
+        cpm_bid_micros: src.cpm_bid_micros,
+    };
+    plan::plan_campaign(&basics, (b, notes), budget_micros, today)
 }
 
 pub struct SourceAd {
@@ -196,37 +92,6 @@ pub struct SourceAd {
 pub struct SourceImage {
     pub url: String,
     pub size: Option<Dims>,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct NativePlan {
-    pub headline: String,
-    pub description: String,
-    pub cta: String,
-    pub brand: String,
-    pub logo_url: String,
-}
-
-#[derive(Debug, PartialEq)]
-pub struct AdPlan {
-    pub name: String,
-    pub format: CreativeFormat,
-    pub slot: Dims,
-    pub image_url: String,
-    pub click_url: String,
-    pub native: Option<NativePlan>,
-}
-
-fn first_fitting(texts: &[String], max: usize) -> Option<String> {
-    texts.iter().map(|t| t.trim()).find(|t| !t.is_empty() && t.chars().count() <= max).map(str::to_string)
-}
-
-fn cut(text: &str, max: usize) -> String {
-    text.trim().chars().take(max).collect::<String>().trim_end().to_string()
-}
-
-fn slot_for(format: CreativeFormat, size: Dims) -> Option<Dims> {
-    allowed_sizes(format).iter().map(|&(width, height)| Dims { width, height }).find(|s| fits(size, *s))
 }
 
 fn image_ad(ad: &SourceAd, name: String, click_url: String) -> Result<AdPlan, String> {
