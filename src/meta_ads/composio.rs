@@ -70,7 +70,8 @@ impl Composio {
     }
 
     /// Forgets the connection on Composio (best effort).
-    pub async fn delete(&self, id: &str) {
+    pub async fn delete(&self, credential: &str) {
+        let (id, _) = split(credential);
         match self.call(self.http.delete(format!("{}/connected_accounts/{id}", self.cfg.base))).await {
             Ok((s, _)) if s.is_success() || s == reqwest::StatusCode::NOT_FOUND => {}
             _ => tracing::warn!("composio connection removal failed"),
@@ -83,7 +84,12 @@ impl Composio {
     pub async fn proxy(&self, account: &str, method: &str, (url, params): (&str, &[(&str, &str)])) -> MResult<Value> {
         let parameters: Vec<Value> =
             params.iter().map(|(k, v)| json!({ "name": k, "value": v, "type": "query" })).collect();
-        let body = json!({ "connected_account_id": account, "endpoint": url, "method": method, "parameters": parameters });
+        let (account, user) = split(account);
+        let mut body = json!({ "connected_account_id": account, "endpoint": url, "method": method, "parameters": parameters });
+        // Composio projects with 2FA on refuse proxy calls that don't name the owner.
+        if let Some(u) = user {
+            body["user_id"] = json!(u);
+        }
         let (status, v) = self.call(self.http.post(format!("{}/tools/execute/proxy", self.cfg.base)).json(&body)).await?;
         if !status.is_success() {
             tracing::warn!(status = status.as_u16(), "composio proxy refused");
@@ -99,5 +105,36 @@ impl Composio {
         } else {
             Err(classify_body(meta_status, &data))
         }
+    }
+}
+
+/// What Varaads stores for a Composio connection: the connected account id
+/// and the Composio user (our advertiser id) that owns it.
+pub fn credential(account: &str, user: &str) -> String {
+    format!("{account}|{user}")
+}
+
+/// Splits a stored credential back into (account, user). An id saved
+/// without a user still works where Composio doesn't ask for one.
+pub fn split(credential: &str) -> (&str, Option<&str>) {
+    match credential.split_once('|') {
+        Some((a, u)) => (a, Some(u)),
+        None => (credential, None),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{credential, split};
+
+    #[test]
+    fn credential_round_trips_account_and_owner() {
+        let c = credential("ca_abc-1", "cmxadv1");
+        assert_eq!(split(&c), ("ca_abc-1", Some("cmxadv1")));
+    }
+
+    #[test]
+    fn bare_account_id_has_no_owner() {
+        assert_eq!(split("ca_abc"), ("ca_abc", None));
     }
 }

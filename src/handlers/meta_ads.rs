@@ -18,7 +18,7 @@ use crate::{
     google_ads::crypto,
     helpers::money::inr_to_micros,
     meta_ads::{
-        accounts,
+        accounts, composio,
         client::{MetaError, Via, SCOPE},
         copy,
         store::{self, Pending},
@@ -117,7 +117,7 @@ pub async fn callback(
         }
         // The connection id was created by us for this advertiser; Composio must say it's live.
         (Via::Composio(c), Some(account)) => match c.is_active(&account).await {
-            Ok(true) => (account, None),
+            Ok(true) => (composio::credential(&account, &p.advertiser), None),
             _ => return Ok(back("error")),
         },
         (Via::Composio(_), None) => return Ok(back("expired")),
