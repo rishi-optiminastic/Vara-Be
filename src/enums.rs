@@ -230,6 +230,12 @@ pg_enum!(AdType, "AdType", "\"AdType\"", "_AdType", "\"_AdType\"", [
     Html5 => "HTML5",
 ]);
 
+pg_enum!(CreativeReviewStatus, "CreativeReviewStatus", "\"CreativeReviewStatus\"", "_CreativeReviewStatus", "\"_CreativeReviewStatus\"", [
+    PendingReview => "PENDING_REVIEW",
+    Approved => "APPROVED",
+    Rejected => "REJECTED",
+]);
+
 pg_enum!(AdStatus, "AdStatus", "\"AdStatus\"", "_AdStatus", "\"_AdStatus\"", [
     Draft => "DRAFT",
     InReview => "IN_REVIEW",

@@ -100,6 +100,10 @@ pub fn build() -> Router<AppState> {
         .route("/api/internal/reconcile/razorpay", post(handlers::ledger::reconcile_internal))
         .route("/api/admin/ledger/check", get(handlers::ledger::check_admin))
         .route("/api/admin/reconcile/razorpay", post(handlers::ledger::reconcile_admin))
+        // Creative review queue (audit #29), admin only.
+        .route("/api/admin/creatives/review", get(handlers::creative_review::queue))
+        .route("/api/admin/creatives/:id/review", post(handlers::creative_review::decide))
+        .route("/api/admin/assets/:id/content", get(handlers::creative_review::asset_content))
         // SSP
         .route(
             "/api/ssp/placements",

@@ -30,3 +30,4 @@ pub mod ssp_payouts;
 pub mod ssp_placements;
 pub mod ssp_sites;
 pub mod wallet;
+pub mod creative_review;

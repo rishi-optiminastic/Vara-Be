@@ -177,6 +177,12 @@ pub async fn content(
     .fetch_optional(&state.db)
     .await?;
     let (data, mime) = row.ok_or(AppError::NotFound)?;
+    Ok(file_response(data, mime))
+}
+
+/// A stored file as an inline, sandboxed response. Also used by the admin
+/// review queue (audit #29) to show the files of any advertiser's ads.
+pub fn file_response(data: Vec<u8>, mime: Option<String>) -> Response {
     let mime = mime.and_then(|m| media::sniff(&data).filter(|s| s.mime == m)).map(|s| s.mime);
     let mime = mime.unwrap_or("application/octet-stream");
     let headers = [
@@ -186,5 +192,5 @@ pub async fn content(
         (header::CONTENT_DISPOSITION, HeaderValue::from_static("inline")),
         (header::CONTENT_SECURITY_POLICY, HeaderValue::from_static("default-src 'none'; sandbox")),
     ];
-    Ok((headers, data).into_response())
+    (headers, data).into_response()
 }

@@ -215,6 +215,20 @@ pub struct Creative {
     #[sqlx(rename = "logoUrl")]
     #[serde(rename = "logoUrl")]
     pub logo_url: Option<String>,
+    /// Varaads review (audit #29). Only APPROVED creatives may serve.
+    #[sqlx(rename = "reviewStatus")]
+    #[serde(rename = "reviewStatus")]
+    pub review_status: crate::enums::CreativeReviewStatus,
+    #[sqlx(rename = "reviewedAt")]
+    #[serde(rename = "reviewedAt")]
+    pub reviewed_at: Option<NaiveDateTime>,
+    /// Admin user id: kept for the audit trail, never sent to advertisers.
+    #[sqlx(rename = "reviewedBy")]
+    #[serde(skip)]
+    pub reviewed_by: Option<String>,
+    #[sqlx(rename = "rejectionReason")]
+    #[serde(rename = "rejectionReason")]
+    pub rejection_reason: Option<String>,
     #[sqlx(rename = "createdAt")]
     #[serde(rename = "createdAt")]
     pub created_at: NaiveDateTime,
