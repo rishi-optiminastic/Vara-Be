@@ -9,7 +9,10 @@ use chrono::Utc;
 use serde_json::{json, Value};
 use sqlx::Row;
 
-use super::copy_map::{self, SourceAd, SourceCampaign};
+use super::{
+    copy_groups::{self, SourceSet},
+    copy_map::{self, SourceAd, SourceCampaign},
+};
 use crate::{
     ads_import::{
         draft::{self, CopyRequest, Draft, ReadyAd},
@@ -20,7 +23,6 @@ use crate::{
     state::AppState,
 };
 
-const MAX_AD_SETS: i64 = 20;
 const MAX_ADS: usize = 50;
 const FOLDER: &str = "Meta Ads import";
 
@@ -29,7 +31,7 @@ struct Source {
     meta_id: String,
     account: String,
     campaign: SourceCampaign,
-    sets: Vec<(String, Vec<SourceAd>)>,
+    sets: Vec<(SourceSet, Vec<SourceAd>)>,
 }
 
 async fn load(state: &AppState, advertiser: &str, id: &str) -> AppResult<Source> {
@@ -65,36 +67,7 @@ async fn load(state: &AppState, advertiser: &str, id: &str) -> AppResult<Source>
         unsupported: r.get(11),
         first_set,
     };
-    Ok(Source { name: r.get(0), meta_id: r.get(1), account: r.get(2), campaign, sets: load_sets(state, id).await? })
-}
-
-async fn load_sets(state: &AppState, campaign: &str) -> AppResult<Vec<(String, Vec<SourceAd>)>> {
-    let sets = sqlx::query(r#"SELECT id, name FROM meta_ads_ad_set WHERE "campaignId" = $1 ORDER BY name LIMIT $2"#)
-        .bind(campaign)
-        .bind(MAX_AD_SETS)
-        .fetch_all(&state.db)
-        .await?;
-    let mut out = Vec::new();
-    for s in sets {
-        let sid: String = s.get(0);
-        let ads = sqlx::query(
-            r#"SELECT "metaId", name, kind, headlines, bodies, descriptions, "linkUrl", "ctaType", "imageUrl",
-                      "pageName", "logoUrl", cards
-               FROM meta_ads_ad WHERE "adSetId" = $1 ORDER BY "metaId""#,
-        )
-        .bind(&sid)
-        .fetch_all(&state.db)
-        .await?
-        .iter()
-        .map(|a| SourceAd {
-            meta_id: a.get(0), name: a.get(1), kind: a.get(2), headlines: a.get(3), bodies: a.get(4),
-            descriptions: a.get(5), link: a.get(6), cta: a.get(7), image_url: a.get(8), page_name: a.get(9),
-            logo_url: a.get(10), cards: a.get::<Value, _>(11).as_array().cloned().unwrap_or_default(),
-        })
-        .collect();
-        out.push((s.get(1), ads));
-    }
-    Ok(out)
+    Ok(Source { name: r.get(0), meta_id: r.get(1), account: r.get(2), campaign, sets: copy_groups::load(state, id).await? })
 }
 
 /// Downloads an image once; returns its size, or why it failed.
@@ -171,7 +144,14 @@ pub async fn copy(state: &AppState, advertiser: &str, (id, req): (&str, CopyRequ
         description: format!("Copied from Meta Ads ({}, campaign {}).", src.account, src.meta_id),
         folder: FOLDER,
         plan: &plan,
-        groups: src.sets.iter().map(|(name, _)| name.clone()).collect(),
+        groups: src
+            .sets
+            .iter()
+            .map(|(set, _)| {
+                let (imported, daily_cap) = copy_groups::imported(set, &src.campaign.currency);
+                draft::DraftGroup { name: set.name.clone(), imported: Some(imported), daily_cap }
+            })
+            .collect(),
         files: used(files, &ads),
         ads,
     };

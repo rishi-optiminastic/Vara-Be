@@ -59,7 +59,10 @@ pub fn plan_campaign(src: &SourceCampaign, budget_micros: i64, today: NaiveDate)
     let mut notes = Vec::new();
     let (b, cpc) = bidding(src, &mut notes);
     if !src.unsupported.is_empty() {
-        notes.push(format!("Meta's targeting by {} has no Varaads match and was left out.", src.unsupported.join(", ")));
+        notes.push(format!(
+            "Meta's targeting by {} is kept on each ad group for reference; Varaads delivers by country and device only.",
+            src.unsupported.join(", ")
+        ));
     }
     let basics = Basics {
         platform: "Meta",
@@ -91,6 +94,8 @@ pub struct SourceAd {
     pub logo_url: Option<String>,
     /// [{headline, description, link, imageUrl}]
     pub cards: Vec<Value>,
+    /// Video ads: {id, title, url, thumbUrl, seconds}.
+    pub video: Option<Value>,
 }
 
 /// An ad that can be copied once its image is downloaded and fits a slot.
@@ -145,7 +150,13 @@ fn candidate(ad: &SourceAd, (name, card): (String, Option<&Value>), account: &st
 pub fn candidates(ad: &SourceAd, account: &str) -> Vec<Result<Candidate, String>> {
     let name = if ad.name.trim().chars().count() >= 2 { cut(&ad.name, 110) } else { format!("Meta ad {}", ad.meta_id) };
     match ad.kind.as_str() {
-        "VIDEO" => vec![Err(format!("{name}: video ads aren't copied yet."))],
+        "VIDEO" => {
+            let v = ad.video.as_ref();
+            let title = v.and_then(|v| v.get("title")).and_then(Value::as_str);
+            let secs = v.and_then(|v| v.get("seconds")).and_then(Value::as_f64);
+            let video = super::copy_groups::video_label(title, secs);
+            vec![Err(format!("{name}: video ad with the video \"{video}\". The video stays on Meta and wasn't copied; upload it in Varaads to run this ad."))]
+        }
         "CATALOG" => vec![Err(format!("{name}: catalogue ads build themselves from a product feed, so they can't be copied."))],
         "POST" => vec![Err(format!("{name}: it has no image with a website link, so it can't run on Varaads."))],
         "CAROUSEL" => ad

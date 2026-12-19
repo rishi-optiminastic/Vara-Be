@@ -14,6 +14,7 @@ use super::{
 /// Image hashes looked up per request, and Pages looked up per import.
 const HASHES_PER_CALL: usize = 50;
 const MAX_PAGES: usize = 25;
+const MAX_VIDEOS: usize = 50;
 
 #[derive(Clone)]
 pub struct Image {
@@ -31,6 +32,8 @@ pub struct Fetched {
     pub images: HashMap<String, Image>,
     /// Page id -> (name, picture URL).
     pub pages: HashMap<String, (Option<String>, Option<String>)>,
+    /// Video id -> {title, url, thumbUrl, seconds}: Meta's links, for showing only.
+    pub videos: HashMap<String, Value>,
 }
 
 async fn images(client: &MetaClient, token: &str, account: &str, ads: &[rows::Ad]) -> MResult<HashMap<String, Image>> {
@@ -72,6 +75,51 @@ async fn page(client: &MetaClient, token: &str, id: &str) -> MResult<(Option<Str
     Ok((name, pic))
 }
 
+/// A video's title, length, still and play link. Videos the person can't
+/// read are skipped; the play link is left out when Meta won't share it.
+async fn video(client: &MetaClient, token: &str, id: &str) -> MResult<Option<Value>> {
+    for fields in ["title,length,picture,source", "title,length,picture"] {
+        match client.get(token, id, &[("fields", fields)]).await {
+            Ok(v) => {
+                let get = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
+                let seconds = v.get("length").and_then(Value::as_f64);
+                return Ok(Some(serde_json::json!({ "id": id, "title": get("title"), "url": get("source"),
+                    "thumbUrl": get("picture"), "seconds": seconds })));
+            }
+            Err(MetaError::Reconnect) => return Err(MetaError::Reconnect),
+            Err(MetaError::Failed(_)) => continue,
+        }
+    }
+    Ok(None)
+}
+
+/// Numeric ids from the ads, at most `max` of them.
+fn ids(ads: &[rows::Ad], pick: fn(&rows::Ad) -> Option<String>, max: usize) -> Vec<String> {
+    let set: HashSet<String> = ads.iter().filter_map(pick).filter(|id| id.chars().all(|c| c.is_ascii_digit())).collect();
+    set.into_iter().take(max).collect()
+}
+
+type PageInfo = (Option<String>, Option<String>);
+
+async fn pages(client: &MetaClient, token: &str, ads: &[rows::Ad]) -> MResult<HashMap<String, PageInfo>> {
+    let mut out = HashMap::new();
+    for id in ids(ads, |a| a.page_id.clone(), MAX_PAGES) {
+        let p = page(client, token, &id).await?;
+        out.insert(id, p);
+    }
+    Ok(out)
+}
+
+async fn videos(client: &MetaClient, token: &str, ads: &[rows::Ad]) -> MResult<HashMap<String, Value>> {
+    let mut out = HashMap::new();
+    for id in ids(ads, |a| a.video_id.clone(), MAX_VIDEOS) {
+        if let Some(v) = video(client, token, &id).await? {
+            out.insert(id, v);
+        }
+    }
+    Ok(out)
+}
+
 pub async fn fetch(client: &MetaClient, token: &str, account: &str) -> MResult<Fetched> {
     let act = format!("act_{account}");
     let list = |edge: &'static str, fields: &'static str, limit: &'static str| {
@@ -86,12 +134,7 @@ pub async fn fetch(client: &MetaClient, token: &str, account: &str) -> MResult<F
         .await?;
     let metrics = insights.iter().filter_map(rows::metrics).collect();
     let images = images(client, token, account, &ads).await?;
-    let mut pages = HashMap::new();
-    let ids: HashSet<String> =
-        ads.iter().filter_map(|a| a.page_id.clone()).filter(|id| id.chars().all(|c| c.is_ascii_digit())).collect();
-    for id in ids.into_iter().take(MAX_PAGES) {
-        let p = page(client, token, &id).await?;
-        pages.insert(id, p);
-    }
-    Ok(Fetched { campaigns, metrics, ad_sets, ads, images, pages })
+    let pages = pages(client, token, &ads).await?;
+    let videos = videos(client, token, &ads).await?;
+    Ok(Fetched { campaigns, metrics, ad_sets, ads, images, pages, videos })
 }

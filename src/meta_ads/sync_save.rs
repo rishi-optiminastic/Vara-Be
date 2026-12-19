@@ -69,15 +69,20 @@ async fn insert_ad_sets(tx: &mut Tx<'_>, f: &Fetched, (campaigns, currency): (&H
             ids.insert(s.meta_id.clone(), id.clone());
             Some(json!({ "id": id, "campaignId": campaign, "metaId": s.meta_id, "name": s.name, "status": s.status,
                 "goal": s.optimization_goal, "billing": s.billing_event, "bid": s.bid_strategy,
-                "amount": s.bid_amount.map(|b| rows::to_micros(b, currency)) }))
+                "amount": s.bid_amount.map(|b| rows::to_micros(b, currency)),
+                "budget": s.budget.map(|(b, _)| rows::to_micros(b, currency)), "total": s.budget.is_some_and(|(_, t)| t),
+                "start": s.start, "end": s.end, "targeting": rows::targeting_summary(&s.targeting) }))
         })
         .collect();
     sqlx::query(
         r#"INSERT INTO meta_ads_ad_set (id, "campaignId", "metaId", name, status, "optimizationGoal", "billingEvent",
-                                        "bidStrategy", "bidAmountMicros")
-           SELECT r.id, r."campaignId", r."metaId", r.name, r.status, r.goal, r.billing, r.bid, r.amount
+                                        "bidStrategy", "bidAmountMicros", "budgetMicros", "budgetIsTotal",
+                                        "startDate", "endDate", targeting)
+           SELECT r.id, r."campaignId", r."metaId", r.name, r.status, r.goal, r.billing, r.bid, r.amount, r.budget,
+                  COALESCE(r.total, false), r.start, r."end", COALESCE(r.targeting, '{}')
            FROM jsonb_to_recordset($1) AS r(id text, "campaignId" text, "metaId" text, name text, status text,
-                                            goal text, billing text, bid text, amount bigint)
+                                            goal text, billing text, bid text, amount bigint, budget bigint,
+                                            total boolean, start text, "end" text, targeting jsonb)
            ON CONFLICT DO NOTHING"#,
     )
     .bind(Value::Array(rows))
@@ -109,19 +114,26 @@ fn ad_row(f: &Fetched, a: &rows::Ad, set: &str) -> Value {
     json!({ "id": cuid(), "adSetId": set, "metaId": a.meta_id, "name": a.name, "status": a.status, "kind": a.kind,
         "headlines": a.headlines, "bodies": a.bodies, "descriptions": a.descriptions, "link": a.link, "cta": a.cta,
         "imageUrl": img.as_ref().map(|i| i.url.clone()), "w": img.as_ref().and_then(|i| i.width),
-        "h": img.as_ref().and_then(|i| i.height), "page": page_name, "logo": logo, "cards": cards })
+        "h": img.as_ref().and_then(|i| i.height), "page": page_name, "logo": logo, "cards": cards,
+        "video": video(f, a) })
+}
+
+/// A video ad's video: Meta's details when they could be read, else its id and still.
+fn video(f: &Fetched, a: &rows::Ad) -> Option<Value> {
+    let id = a.video_id.as_ref()?;
+    Some(f.videos.get(id).cloned().unwrap_or_else(|| json!({ "id": id, "title": null, "url": null, "thumbUrl": a.video_thumb, "seconds": null })))
 }
 
 async fn insert_ads(tx: &mut Tx<'_>, f: &Fetched, sets: &HashMap<String, String>) -> AppResult<()> {
     let rows: Vec<Value> = f.ads.iter().filter_map(|a| Some(ad_row(f, a, sets.get(&a.ad_set_meta_id)?))).collect();
     sqlx::query(
         r#"INSERT INTO meta_ads_ad (id, "adSetId", "metaId", name, status, kind, headlines, bodies, descriptions,
-                                    "linkUrl", "ctaType", "imageUrl", width, height, "pageName", "logoUrl", cards)
+                                    "linkUrl", "ctaType", "imageUrl", width, height, "pageName", "logoUrl", cards, video)
            SELECT r.id, r."adSetId", r."metaId", r.name, r.status, r.kind, r.headlines, r.bodies, r.descriptions,
-                  r.link, r.cta, r."imageUrl", r.w, r.h, r.page, r.logo, COALESCE(r.cards, '[]')
+                  r.link, r.cta, r."imageUrl", r.w, r.h, r.page, r.logo, COALESCE(r.cards, '[]'), r.video
            FROM jsonb_to_recordset($1) AS r(id text, "adSetId" text, "metaId" text, name text, status text, kind text,
                 headlines text[], bodies text[], descriptions text[], link text, cta text, "imageUrl" text, w int, h int,
-                page text, logo text, cards jsonb)
+                page text, logo text, cards jsonb, video jsonb)
            ON CONFLICT DO NOTHING"#,
     )
     .bind(Value::Array(rows))

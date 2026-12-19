@@ -72,6 +72,7 @@ fn link_ad_carousel_video_feed_and_post_shapes() {
 
     let video = ad(&json!({ "id": "3", "adset_id": "5", "creative": { "video_id": "v", "object_story_spec": { "video_data": { "title": "T" } } } })).unwrap();
     assert_eq!(video.kind, "VIDEO");
+    assert_eq!(video.video_id.as_deref(), Some("v"));
 
     let feed = ad(&json!({ "id": "4", "adset_id": "5", "creative": { "asset_feed_spec": {
         "images": [{ "hash": "h3" }], "titles": [{ "text": "One" }, { "text": "Two" }], "bodies": [{ "text": "Body" }],
@@ -81,4 +82,53 @@ fn link_ad_carousel_video_feed_and_post_shapes() {
 
     let post = ad(&json!({ "id": "6", "adset_id": "5", "creative": { "body": "Hello" } })).unwrap();
     assert_eq!(post.kind, "POST");
+}
+
+#[test]
+fn targeting_summary_keeps_every_kind_of_targeting() {
+    let t = json!({
+        "age_min": 21, "age_max": 45, "genders": [2],
+        "geo_locations": { "countries": ["IN"], "cities": [{ "key": "1", "name": "Mumbai", "region": "Maharashtra", "country": "IN" }],
+                           "location_types": ["home", "recent"] },
+        "excluded_geo_locations": { "countries": ["PK"] },
+        "locales": [6, 24],
+        "flexible_spec": [
+            { "interests": [{ "id": "1", "name": "T-shirts" }, { "id": "2", "name": "Streetwear" }],
+              "behaviors": [{ "id": "3", "name": "Engaged shoppers" }] },
+            { "life_events": [{ "id": "4", "name": "Birthday in a week" }] }
+        ],
+        "exclusions": { "interests": [{ "id": "5", "name": "Formal wear" }] },
+        "custom_audiences": [{ "id": "9", "name": "Site visitors 30d" }],
+        "publisher_platforms": ["facebook", "instagram"],
+        "instagram_positions": ["stream", "reels"],
+        "device_platforms": ["mobile"],
+        "targeting_automation": { "advantage_audience": 1 }
+    });
+    let out = super::targeting_summary(&t);
+    let rows = out["rows"].as_array().unwrap();
+    let get = |l: &str| rows.iter().find(|r| r["label"] == l).map(|r| r["values"].clone()).unwrap_or_else(|| panic!("no row {l}: {out}"));
+    assert_eq!(get("Age"), json!(["21–45"]));
+    assert_eq!(get("Gender"), json!(["Women"]));
+    assert_eq!(get("Locations"), json!(["IN", "Mumbai, Maharashtra, IN"]));
+    assert_eq!(get("Excluded locations"), json!(["PK"]));
+    assert_eq!(get("Location type"), json!(["home", "recent"]));
+    assert_eq!(get("Languages (Meta IDs)"), json!(["6", "24"]));
+    assert_eq!(get("Interests"), json!(["T-shirts", "Streetwear"]));
+    assert_eq!(get("Behaviors"), json!(["Engaged shoppers"]));
+    assert_eq!(get("And also (2) · Life events"), json!(["Birthday in a week"]));
+    assert_eq!(get("Excluded · Interests"), json!(["Formal wear"]));
+    assert_eq!(get("Custom audiences"), json!(["Site visitors 30d"]));
+    assert_eq!(get("Platforms"), json!(["Facebook", "Instagram"]));
+    assert_eq!(get("Instagram positions"), json!(["Stream", "Reels"]));
+    assert_eq!(get("Devices"), json!(["Mobile"]));
+    assert_eq!(get("Advantage+ audience"), json!(["On"]));
+    assert_eq!(out["raw"], t);
+}
+
+#[test]
+fn no_placements_means_automatic() {
+    let out = super::targeting_summary(&json!({ "geo_locations": { "countries": ["IN"] } }));
+    let rows = out["rows"].as_array().unwrap();
+    assert!(rows.iter().any(|r| r["values"] == json!(["Advantage+ placements (automatic)"])));
+    assert!(rows.iter().any(|r| r["label"] == "Age" && r["values"] == json!(["18–65+"])));
 }

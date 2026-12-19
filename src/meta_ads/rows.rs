@@ -10,7 +10,7 @@ pub const F_CAMPAIGNS: &str =
     "id,name,effective_status,objective,daily_budget,lifetime_budget,bid_strategy,start_time,stop_time";
 pub const F_AD_SETS: &str = "id,name,campaign_id,effective_status,daily_budget,lifetime_budget,bid_amount,\
 bid_strategy,billing_event,optimization_goal,targeting,start_time,end_time";
-pub const F_ADS: &str = "id,name,adset_id,effective_status,creative{id,title,body,image_url,image_hash,\
+pub const F_ADS: &str = "id,name,adset_id,effective_status,creative{id,title,body,image_url,image_hash,thumbnail_url,\
 link_url,object_url,call_to_action_type,object_story_spec,asset_feed_spec,video_id}";
 pub const F_INSIGHTS: &str = "campaign_id,impressions,clicks,spend,actions";
 
@@ -221,6 +221,10 @@ pub fn unsupported(targeting: &Value) -> Vec<String> {
 #[path = "rows_ads.rs"]
 mod ads;
 pub use ads::{ad, Ad};
+
+#[path = "rows_targeting.rs"]
+mod targeting;
+pub use targeting::targeting_summary;
 
 #[cfg(test)]
 #[path = "rows_tests.rs"]

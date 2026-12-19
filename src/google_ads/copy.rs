@@ -181,7 +181,7 @@ pub async fn copy(state: &AppState, advertiser: &str, (id, req): (&str, CopyRequ
         description: format!("Copied from Google Ads ({}, campaign {}).", src.account, src.google_id),
         folder: FOLDER,
         plan: &plan,
-        groups: src.groups.iter().map(|g| g.name.clone()).collect(),
+        groups: src.groups.iter().map(|g| draft::DraftGroup::named(g.name.clone())).collect(),
         ads,
         files,
     };

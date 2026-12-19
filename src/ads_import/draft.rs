@@ -26,6 +26,20 @@ pub struct CopyRequest {
     pub budget_micros: i64,
 }
 
+/// One ad group to create. `imported` is what it keeps from the source ad
+/// set (shown for reference); `daily_cap` overrides the campaign's cap.
+pub struct DraftGroup {
+    pub name: String,
+    pub imported: Option<serde_json::Value>,
+    pub daily_cap: Option<i64>,
+}
+
+impl DraftGroup {
+    pub fn named(name: String) -> Self {
+        Self { name, imported: None, daily_cap: None }
+    }
+}
+
 /// One ad ready to write, with the index of its ad group in `Draft::groups`.
 pub struct ReadyAd {
     pub group: usize,
@@ -41,7 +55,7 @@ pub struct Draft<'a> {
     /// Asset library folder for the downloaded images.
     pub folder: &'static str,
     pub plan: &'a CampaignPlan,
-    pub groups: Vec<String>,
+    pub groups: Vec<DraftGroup>,
     pub ads: Vec<ReadyAd>,
     /// Downloaded images by their source URL.
     pub files: HashMap<String, Downloaded>,
@@ -137,11 +151,20 @@ fn content(plan: &AdPlan, assets: &HashMap<String, String>) -> CreativeContent {
 async fn insert_groups(tx: &mut Tx<'_>, campaign: &Campaign, d: &Draft<'_>) -> AppResult<Vec<String>> {
     let mut ids = Vec::new();
     for g in &d.groups {
-        let name: String = g.trim().chars().take(120).collect();
+        let name: String = g.name.trim().chars().take(120).collect();
         let name = if name.chars().count() < 2 { "Ad group".to_string() } else { name };
         let targeting = wizard_ad_group::WizardTargeting { geos: &d.plan.geos, device_types: &d.plan.devices };
         let group = WizardAdGroup { name, audience_id: None };
-        ids.push(wizard_ad_group::create(tx, campaign, &group, targeting).await?);
+        let id = wizard_ad_group::create(tx, campaign, &group, targeting).await?;
+        // A cap above the whole budget would mean nothing, so it's left at the campaign's.
+        let cap = g.daily_cap.filter(|c| *c <= campaign.budget_micros);
+        sqlx::query(
+            r#"UPDATE ad_group SET "importedSettings" = $2, "dailyCapMicros" = COALESCE($3, "dailyCapMicros") WHERE id = $1"#,
+        )
+        .bind(&id).bind(&g.imported).bind(cap)
+        .execute(&mut **tx)
+        .await?;
+        ids.push(id);
     }
     Ok(ids)
 }

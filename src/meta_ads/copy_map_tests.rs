@@ -74,6 +74,7 @@ fn ad(kind: &str) -> SourceAd {
         page_name: Some("Acme Store".into()),
         logo_url: Some("https://x.fbcdn.net/logo.jpg".into()),
         cards: vec![],
+        video: None,
     }
 }
 
@@ -118,6 +119,10 @@ fn long_text_is_shortened_and_missing_parts_are_explained() {
     no_logo.logo_url = None;
     assert!(candidates(&no_logo, "Acct")[0].as_ref().unwrap_err().contains("logo"));
     assert!(candidates(&ad("VIDEO"), "A")[0].as_ref().unwrap_err().contains("video"));
+    let mut v = ad("VIDEO");
+    v.video = Some(serde_json::json!({ "title": "Moon Tee reel", "seconds": 75.4 }));
+    let why = candidates(&v, "A")[0].as_ref().unwrap_err().clone();
+    assert!(why.contains("\"Moon Tee reel (1:15)\"") && why.contains("stays on Meta"), "{why}");
     assert!(candidates(&ad("CATALOG"), "A")[0].as_ref().unwrap_err().contains("catalogue"));
     assert!(candidates(&ad("POST"), "A")[0].as_ref().unwrap_err().contains("no image with a website link"));
 }

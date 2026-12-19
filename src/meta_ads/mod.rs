@@ -6,6 +6,7 @@ pub mod accounts;
 pub mod client;
 pub mod composio;
 pub mod copy;
+pub mod copy_groups;
 pub mod copy_map;
 mod fetch;
 pub mod job;
