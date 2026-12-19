@@ -4,7 +4,8 @@
 
 use serde_json::{json, Value};
 
-pub const F_ACCOUNTS: &str = "account_id,name,currency,timezone_name,account_status,business{name}";
+// No business{name}: it needs business_management, and Varaads asks only for ads_read.
+pub const F_ACCOUNTS: &str = "account_id,name,currency,timezone_name,account_status";
 pub const F_CAMPAIGNS: &str =
     "id,name,effective_status,objective,daily_budget,lifetime_budget,bid_strategy,start_time,stop_time";
 pub const F_AD_SETS: &str = "id,name,campaign_id,effective_status,daily_budget,lifetime_budget,bid_amount,\
