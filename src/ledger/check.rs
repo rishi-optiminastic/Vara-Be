@@ -36,8 +36,8 @@ const RULES: &[(&str, &str)] = &[
         WHERE a."debitsPostedMicros" <> t.dp OR a."creditsPostedMicros" <> t.cp
            OR a."debitsPendingMicros" <> t.dn OR a."creditsPendingMicros" <> t.cn"#),
     ("wallet balance and reserved match the ledger", r#"
-        SELECT w."advertiserId" FROM wallet w
-        LEFT JOIN ledger_account a ON a."advertiserId" = w."advertiserId"
+        SELECT w."userId" FROM wallet w
+        LEFT JOIN ledger_account a ON a."userId" = w."userId" AND a.code = 'advertiser_wallet'
         WHERE w."balanceMicros" <> COALESCE(a."creditsPostedMicros" - a."debitsPostedMicros", 0)
            OR w."reservedMicros" <> COALESCE(a."debitsPendingMicros", 0)"#),
     ("campaign reserved matches its hold", r#"

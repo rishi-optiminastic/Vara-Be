@@ -10,7 +10,7 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 
 use crate::{
-    auth::AdvertiserCtx,
+    auth::{AdvertiserCtx, SessionCtx},
     error::{AppError, AppResult},
     dto::campaign::validate_budget_inr,
     enums::Vertical,
@@ -78,17 +78,19 @@ fn back(result: &str) -> Redirect {
 /// `GET /api/integrations/google-ads/callback`: Google sends the browser here.
 pub async fn callback(
     State(state): State<AppState>,
-    ctx: Result<AdvertiserCtx, AppError>,
+    session: Result<SessionCtx, AppError>,
     Query(q): Query<CallbackQuery>,
 ) -> AppResult<Redirect> {
-    let Ok(ctx) = ctx else { return Ok(Redirect::to(SETTINGS)) };
+    let Ok(session) = session else { return Ok(Redirect::to(SETTINGS)) };
     let Some(g) = state.google_ads.as_deref() else { return Ok(back("error")) };
     let Some(st) = q.state.filter(|s| s.len() <= 128) else { return Ok(back("expired")) };
     // Single use, 10 minutes, and only for the person and advertiser who started it.
     let Some((adv, user, verifier)) = store::take_state(&state.db, &crypto::sha256_b64(&st)).await? else {
         return Ok(back("expired"));
     };
-    if adv != ctx.advertiser.id || user != ctx.session.user.id {
+    // The account saved when the connect started, not whichever account is
+    // active now (the user may have switched meanwhile). Still a member?
+    if user != session.user.id || !crate::helpers::advertiser::still_member(&state, &session, &adv).await? {
         return Ok(back("expired"));
     }
     if q.error.is_some() {

@@ -43,8 +43,11 @@ pub struct Transfer<'a> {
     pub reference: Option<&'a str>,
 }
 
-pub fn wallet_account(advertiser_id: &str) -> String {
-    format!("la_wallet_{advertiser_id}")
+/// Id for a NEW user's wallet account. Accounts created before the
+/// multi-account change keep their old `la_wallet_<advertiserId>` id, so
+/// always look the account up by user (see ensure_wallet_account).
+fn new_wallet_account_id(user_id: &str) -> String {
+    format!("la_wallet_u_{user_id}")
 }
 
 pub fn publisher_available(publisher_id: &str) -> String {
@@ -143,17 +146,26 @@ pub async fn pending_amount(tx: &mut Tx<'_>, id: &str) -> AppResult<i64> {
     Ok(amount.unwrap_or(0))
 }
 
-/// The advertiser's wallet account, created on first use. A wallet that
-/// already holds money gets one opening transfer so the ledger matches it.
-/// Caller must hold the wallet row lock.
-pub async fn ensure_wallet_account(tx: &mut Tx<'_>, advertiser_id: &str, wallet: (&str, i64)) -> AppResult<String> {
-    let account = wallet_account(advertiser_id);
+/// The user's wallet account (shared by all their advertising accounts),
+/// created on first use. A wallet that already holds money gets one opening
+/// transfer so the ledger matches it. Caller must hold the wallet row lock.
+pub async fn ensure_wallet_account(tx: &mut Tx<'_>, user_id: &str, wallet: (&str, i64)) -> AppResult<String> {
+    let existing: Option<String> = sqlx::query_scalar(
+        r#"SELECT id FROM ledger_account WHERE "userId" = $1 AND code = 'advertiser_wallet'"#,
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?;
+    if let Some(account) = existing {
+        return Ok(account);
+    }
+    let account = new_wallet_account_id(user_id);
     let created = sqlx::query(
-        r#"INSERT INTO ledger_account (id, code, "advertiserId", "noNegative")
-           VALUES ($1, 'advertiser_wallet', $2, true) ON CONFLICT ("advertiserId") DO NOTHING"#,
+        r#"INSERT INTO ledger_account (id, code, "userId", "noNegative")
+           VALUES ($1, 'advertiser_wallet', $2, true) ON CONFLICT ("userId", code) DO NOTHING"#,
     )
     .bind(&account)
-    .bind(advertiser_id)
+    .bind(user_id)
     .execute(&mut **tx)
     .await?
     .rows_affected();
@@ -165,26 +177,40 @@ pub async fn ensure_wallet_account(tx: &mut Tx<'_>, advertiser_id: &str, wallet:
     Ok(account)
 }
 
-/// Locks the advertiser's wallet row and makes sure its ledger account exists.
-/// A new advertiser who never opened Billing has no wallet row yet: create an
-/// empty one, so activating says "Insufficient funds" instead of failing.
-/// Returns (wallet id, ledger account id).
-pub async fn lock_wallet(tx: &mut Tx<'_>, advertiser_id: &str) -> AppResult<(String, String)> {
+/// Locks the user's INR wallet row (shared by all their advertising
+/// accounts) and makes sure its ledger account exists. A user who never
+/// opened Billing has no wallet row yet: create an empty one, so activating
+/// says "Insufficient funds" instead of failing. Every money movement takes
+/// this lock first, so activations from different accounts of the same user
+/// are serialised and can't overspend. Returns (wallet id, ledger account id).
+pub async fn lock_wallet(tx: &mut Tx<'_>, user_id: &str) -> AppResult<(String, String)> {
     sqlx::query(
-        r#"INSERT INTO wallet (id, "advertiserId", "createdAt", "updatedAt")
-           VALUES ($1, $2, NOW(), NOW())
-           ON CONFLICT ("advertiserId") DO NOTHING"#,
+        r#"INSERT INTO wallet (id, "userId", currency, "createdAt", "updatedAt")
+           VALUES ($1, $2, 'INR', NOW(), NOW())
+           ON CONFLICT ("userId", currency) DO NOTHING"#,
     )
     .bind(crate::helpers::cuid())
-    .bind(advertiser_id)
+    .bind(user_id)
     .execute(&mut **tx)
     .await?;
-    let wallet: (String, i64) =
-        sqlx::query_as(r#"SELECT id, "balanceMicros" FROM wallet WHERE "advertiserId" = $1 FOR UPDATE"#)
-            .bind(advertiser_id)
-            .fetch_optional(&mut **tx)
-            .await?
-            .ok_or_else(|| AppError::Internal("wallet missing".into()))?;
-    let account = ensure_wallet_account(tx, advertiser_id, (&wallet.0, wallet.1)).await?;
+    let wallet: (String, i64) = sqlx::query_as(
+        r#"SELECT id, "balanceMicros" FROM wallet WHERE "userId" = $1 AND currency = 'INR' FOR UPDATE"#,
+    )
+    .bind(user_id)
+    .fetch_optional(&mut **tx)
+    .await?
+    .ok_or_else(|| AppError::Internal("wallet missing".into()))?;
+    let account = ensure_wallet_account(tx, user_id, (&wallet.0, wallet.1)).await?;
     Ok((wallet.0, account))
+}
+
+/// The owner of a campaign's advertising account: the user whose wallet pays.
+pub async fn campaign_payer<'e, E: sqlx::PgExecutor<'e>>(db: E, campaign_id: &str) -> AppResult<(String, String)> {
+    sqlx::query_as(
+        r#"SELECT a."userId", a.id FROM campaign c JOIN advertiser a ON a.id = c."advertiserId" WHERE c.id = $1"#,
+    )
+    .bind(campaign_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or(AppError::NotFound)
 }

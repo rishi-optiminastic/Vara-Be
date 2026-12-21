@@ -96,12 +96,12 @@ impl Razorpay {
         self.webhook_secret.is_some()
     }
 
-    pub async fn create_order(&self, amount_paise: i64, receipt: &str, advertiser_id: &str) -> AppResult<RzpOrder> {
+    pub async fn create_order(&self, amount_paise: i64, receipt: &str, user_id: &str) -> AppResult<RzpOrder> {
         let body = json!({
             "amount": amount_paise,
             "currency": "INR",
             "receipt": receipt,
-            "notes": { "advertiserId": advertiser_id, "purpose": "wallet_topup" },
+            "notes": { "userId": user_id, "purpose": "wallet_topup" },
         });
         let req = self.http.post(format!("{}/orders", self.api)).json(&body);
         self.send(req, "create order").await

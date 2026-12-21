@@ -100,7 +100,7 @@ pub async fn dsp_wallet_page(
     State(state): State<AppState>,
     ctx: AdvertiserCtx,
 ) -> AppResult<Json<Value>> {
-    let data = wallet_helpers::load_page_data(&state, &ctx.advertiser.id).await?;
+    let data = wallet_helpers::load_page_data(&state, &ctx.session.user.id).await?;
     Ok(Json(json!({
         "wallet": data.wallet,
         "transactions": data.transactions,

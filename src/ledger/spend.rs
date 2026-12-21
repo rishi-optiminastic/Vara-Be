@@ -6,7 +6,7 @@ use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
 use super::{holds, lock_wallet, post, publisher, Transfer, Tx, AD_REVENUE};
-use crate::{error::{AppError, AppResult}, helpers};
+use crate::{error::AppResult, helpers};
 
 pub struct SpendBatch {
     pub batch_id: String,
@@ -40,13 +40,9 @@ struct Split {
 /// Records one spend batch. Replaying a batch id returns the original result
 /// and charges nothing.
 pub async fn record(db: &PgPool, b: &SpendBatch) -> AppResult<SpendResult> {
-    let advertiser_id: String = sqlx::query_scalar(r#"SELECT "advertiserId" FROM campaign WHERE id = $1"#)
-        .bind(&b.campaign_id)
-        .fetch_optional(db)
-        .await?
-        .ok_or(AppError::NotFound)?;
+    let (payer, _advertiser_id) = super::campaign_payer(db, &b.campaign_id).await?;
     let mut tx = db.begin().await?;
-    let (wallet_id, account) = lock_wallet(&mut tx, &advertiser_id).await?;
+    let (wallet_id, account) = lock_wallet(&mut tx, &payer).await?;
     if let Some(done) = existing(&mut tx, &b.batch_id).await? {
         return Ok(done);
     }
@@ -143,8 +139,8 @@ async fn daily_activity(tx: &mut Tx<'_>, wallet_id: &str, b: &SpendBatch, amount
     .rows_affected();
     if updated == 0 {
         sqlx::query(
-            r#"INSERT INTO wallet_transaction (id, "walletId", type, status, "amountMicros", description, source, reference, "occurredAt")
-               SELECT $1, $2, 'AD_SPEND'::"WalletTxType", 'COMPLETED'::"WalletTxStatus", $3, 'Ad spend · ' || name, 'campaign', $4, NOW()
+            r#"INSERT INTO wallet_transaction (id, "walletId", type, status, "amountMicros", description, source, reference, "occurredAt", "advertiserId")
+               SELECT $1, $2, 'AD_SPEND'::"WalletTxType", 'COMPLETED'::"WalletTxStatus", $3, 'Ad spend · ' || name, 'campaign', $4, NOW(), "advertiserId"
                FROM campaign WHERE id = $5"#,
         )
         .bind(helpers::cuid())

@@ -30,17 +30,19 @@ pub async fn create_order(
 ) -> AppResult<Json<Value>> {
     let rzp = client(&state)?;
     let paise = input.paise()?;
-    wallet_helpers::get_or_create(&state, &ctx.advertiser.id).await?;
+    // The wallet is the signed-in user's, shared by all their accounts.
+    wallet_helpers::get_or_create(&state, &ctx.session.user.id).await?;
     let id = helpers::cuid();
-    let order = rzp.create_order(paise, &id, &ctx.advertiser.id).await?;
+    let order = rzp.create_order(paise, &id, &ctx.session.user.id).await?;
     if order.amount != paise || order.currency != "INR" {
         return Err(AppError::Internal("razorpay returned a different amount".into()));
     }
     sqlx::query(
-        r#"INSERT INTO payment_order (id, "advertiserId", "providerOrderId", "amountMicros")
-           VALUES ($1, $2, $3, $4)"#,
+        r#"INSERT INTO payment_order (id, "userId", "advertiserId", "providerOrderId", "amountMicros")
+           VALUES ($1, $2, $3, $4, $5)"#,
     )
     .bind(&id)
+    .bind(&ctx.session.user.id)
     .bind(&ctx.advertiser.id)
     .bind(&order.id)
     .bind(paise * ledger::MICROS_PER_PAISE)
@@ -62,14 +64,14 @@ pub async fn verify(
         return Err(AppError::BadRequest("Payment signature is invalid".into()));
     }
     let owned: Option<(String,)> =
-        sqlx::query_as(r#"SELECT id FROM payment_order WHERE "providerOrderId" = $1 AND "advertiserId" = $2"#)
+        sqlx::query_as(r#"SELECT id FROM payment_order WHERE "providerOrderId" = $1 AND "userId" = $2"#)
             .bind(&input.order_id)
-            .bind(&ctx.advertiser.id)
+            .bind(&ctx.session.user.id)
             .fetch_optional(&state.db)
             .await?;
     owned.ok_or(AppError::NotFound)?;
     let credited = settle(&state, rzp, &input.order_id, &input.payment_id).await?;
-    let wallet = wallet_helpers::get_or_create(&state, &ctx.advertiser.id).await?;
+    let wallet = wallet_helpers::get_or_create(&state, &ctx.session.user.id).await?;
     Ok(Json(json!({ "credited": credited, "balanceMicros": wallet.balance_micros })))
 }
 

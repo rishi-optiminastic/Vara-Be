@@ -109,6 +109,19 @@ impl FromRequestParts<AppState> for SessionCtx {
 pub struct AdvertiserCtx {
     pub session: SessionCtx,
     pub advertiser: crate::entities::Advertiser,
+    /// The caller's role on this account: OWNER, ADMIN or MEMBER.
+    pub role: String,
+}
+
+impl AdvertiserCtx {
+    /// The user whose wallet pays for this account (its owner).
+    pub fn wallet_owner(&self) -> &str {
+        &self.advertiser.user_id
+    }
+
+    pub fn can_manage(&self) -> bool {
+        matches!(self.role.as_str(), "OWNER" | "ADMIN")
+    }
 }
 
 #[async_trait]
@@ -118,150 +131,32 @@ impl FromRequestParts<AppState> for AdvertiserCtx {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        // Active-account resolution order:
-        //   1. `x-vara-advertiser-id` header (per-request scoping from the FE)
-        //   2. `user.activeAdvertiserId` (the user's persisted selection)
-        //   3. oldest advertiser owned by the user (deterministic default)
-        //   4. none owned -> 403 (DSP accounts come only from registration)
-        //
-        // Steps 1–3 collapse into a single JOIN in the hot path.
-        let jar = CookieJar::from_headers(&parts.headers);
-        let token = session_cookie::session_token(&jar, &state.auth_secret)
-            .ok_or(AppError::Unauthorized)?;
-
-        let requested_advertiser_id: Option<String> = parts
+        // Which advertising account a request acts for, in order:
+        //   1. the `x-vara-advertiser-id` header (the account the page was
+        //      showing when the request was made);
+        //   2. this sign-in's active account (session."activeAdvertiserId");
+        //   3. the user's default account;
+        //   4. the user's oldest account.
+        // Every step requires an ACTIVE membership on an ACTIVE account. A
+        // header naming any other account is refused (403), never ignored.
+        let session = SessionCtx::from_request_parts(parts, state).await?;
+        session.require_workspace("dsp")?;
+        let requested = parts
             .headers
             .get(ACTIVE_ADVERTISER_HEADER)
             .and_then(|v| v.to_str().ok())
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty());
-
-        // Single round-trip: session+user, the user's persisted active
-        // advertiser, AND the header-requested advertiser (if any) — both
-        // joined under the ownership predicate so we never resolve to an
-        // advertiser the caller doesn't own.
-        let sql = format!(
-            r#"SELECT
-                 s.id              AS session_id,
-                 s."expiresAt"     AS expires_at,
-                 s."userId"        AS user_id,
-                 s."activeWorkspace" AS workspace,
-                 u.email           AS email,
-                 u.name            AS name,
-                 u."activeAdvertiserId" AS active_advertiser_id,
-                 req.id            AS req_id,
-                 req."projectName" AS req_project_name,
-                 req."websiteUrl"  AS req_website_url,
-                 req."contactEmail" AS req_contact_email,
-                 req."telegramHandle" AS req_telegram_handle,
-                 req."discordHandle" AS req_discord_handle,
-                 req."businessType" AS req_business_type,
-                 req."onboardedAt" AS req_onboarded_at,
-                 req."createdAt"   AS req_created_at,
-                 req."updatedAt"   AS req_updated_at,
-                 act.id            AS act_id,
-                 act."projectName" AS act_project_name,
-                 act."websiteUrl"  AS act_website_url,
-                 act."contactEmail" AS act_contact_email,
-                 act."telegramHandle" AS act_telegram_handle,
-                 act."discordHandle" AS act_discord_handle,
-                 act."businessType" AS act_business_type,
-                 act."onboardedAt" AS act_onboarded_at,
-                 act."createdAt"   AS act_created_at,
-                 act."updatedAt"   AS act_updated_at
-               FROM session s
-               JOIN "user" u ON u.id = s."userId"
-               LEFT JOIN advertiser req
-                 ON req.id = $2 AND req."userId" = u.id
-               LEFT JOIN advertiser act
-                 ON act.id = u."activeAdvertiserId" AND act."userId" = u.id
-               WHERE s.token = $1 {APP_SESSION_ONLY}"#
-        );
-        let row_opt = sqlx::query(&sql)
-        .bind(&token)
-        .bind(requested_advertiser_id.as_deref().unwrap_or(""))
-        .fetch_optional(&state.db)
-        .await
-        .map_err(|e| {
-            tracing::warn!(error = %e, "session+advertiser lookup failed");
-            AppError::Unauthorized
-        })?;
-        let row = row_opt.ok_or(AppError::Unauthorized)?;
-
-        use sqlx::Row;
-        let expires_at: NaiveDateTime = row.get("expires_at");
-        if expires_at < Utc::now().naive_utc() {
-            return Err(AppError::Unauthorized);
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        if let Some(id) = requested {
+            let found = helpers::advertiser::find_member(state, &id, &session.user.id).await?;
+            let (advertiser, role) = found.ok_or(AppError::Forbidden)?;
+            return Ok(Self { session, advertiser, role });
         }
-        let user = AuthUser {
-            id: row.get("user_id"),
-            email: row.get("email"),
-            name: row.get("name"),
-        };
-        let session = SessionCtx {
-            user,
-            session_id: row.get("session_id"),
-            expires_at,
-            workspace: row.try_get("workspace").ok().flatten(),
-        };
-        // Advertiser endpoints only accept a session handed off to the DSP app.
-        session.require_workspace("dsp")?;
-
-        // If the FE explicitly asked for an advertiser, honour it only when
-        // it resolved through the ownership join. Anything else is a 403
-        // (silently falling back would let stale FE state read another
-        // account's data).
-        if requested_advertiser_id.is_some() {
-            let req_id: Option<String> = row.try_get("req_id").ok().flatten();
-            if let Some(id) = req_id {
-                let advertiser = crate::entities::Advertiser {
-                    id,
-                    user_id: session.user.id.clone(),
-                    project_name: row.get("req_project_name"),
-                    website_url: row.try_get::<Option<String>, _>("req_website_url").unwrap_or(None),
-                    contact_email: row.get("req_contact_email"),
-                    telegram_handle: row.get("req_telegram_handle"),
-                    discord_handle: row.get("req_discord_handle"),
-                    business_type: row.get("req_business_type"),
-                    onboarded_at: row.get("req_onboarded_at"),
-                    created_at: row.get("req_created_at"),
-                    updated_at: row.get("req_updated_at"),
-                };
-                return Ok(Self { session, advertiser });
-            }
-            return Err(AppError::Forbidden);
-        }
-
-        // No explicit header — use the user's persisted active selection.
-        let act_id: Option<String> = row.try_get("act_id").ok().flatten();
-        if let Some(id) = act_id {
-            let advertiser = crate::entities::Advertiser {
-                id,
-                user_id: session.user.id.clone(),
-                project_name: row.get("act_project_name"),
-                website_url: row.try_get::<Option<String>, _>("act_website_url").unwrap_or(None),
-                contact_email: row.get("act_contact_email"),
-                telegram_handle: row.get("act_telegram_handle"),
-                discord_handle: row.get("act_discord_handle"),
-                business_type: row.get("act_business_type"),
-                onboarded_at: row.get("act_onboarded_at"),
-                created_at: row.get("act_created_at"),
-                updated_at: row.get("act_updated_at"),
-            };
-            return Ok(Self { session, advertiser });
-        }
-
-        // Persisted pointer is missing/stale. Fall back to the oldest advertiser
-        // the user owns. A user with no DSP account gets 403: accounts are only
-        // created by registering for the DSP portal, never implicitly.
-        let owned = helpers::advertiser::list_for_user(state, &session.user.id).await?;
-        let advertiser = if let Some(first) = owned.into_iter().next() {
-            helpers::advertiser::set_active(state, &session.user.id, &first.id).await?;
-            first
-        } else {
-            return Err(AppError::Forbidden);
-        };
-        Ok(Self { session, advertiser })
+        let found = helpers::advertiser::resolve_active(state, &session).await?;
+        // No DSP account at all -> 403 (accounts come only from registering).
+        let (advertiser, role) = found.ok_or(AppError::Forbidden)?;
+        Ok(Self { session, advertiser, role })
     }
 }
 

@@ -19,7 +19,9 @@ pub fn build() -> Router<AppState> {
             "/api/advertisers",
             get(handlers::advertisers::list).post(handlers::advertisers::create),
         )
+        .route("/api/advertisers/:id", patch(handlers::advertisers::rename))
         .route("/api/advertisers/:id/activate", post(handlers::advertisers::activate))
+        .route("/api/advertisers/:id/default", post(handlers::advertisers::make_default))
         // Campaigns
         .route("/api/campaigns", get(handlers::campaigns::list).post(handlers::campaigns::create))
         .route(

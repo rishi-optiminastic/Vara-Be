@@ -17,7 +17,7 @@ pub async fn get(State(state): State<AppState>, jar: CookieJar) -> AppResult<Jso
         return Ok(Json(json!({ "user": null })));
     };
     let user = sqlx::query_as::<_, User>(
-        r#"SELECT id, name, email, "emailVerified", image, "activeAdvertiserId",
+        r#"SELECT id, name, email, "emailVerified", image, "defaultAdvertiserId",
                   "createdAt", "updatedAt"
            FROM "user" WHERE id = $1"#,
     )

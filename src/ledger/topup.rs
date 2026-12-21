@@ -22,13 +22,14 @@ pub async fn credit_topup(db: &PgPool, c: TopupCredit<'_>) -> AppResult<bool> {
     let mut tx = db.begin().await?;
     // Row lock serialises the webhook, the checkout verify and reconciliation.
     let order: Option<(String, String, i64, String)> = sqlx::query_as(
-        r#"SELECT id, "advertiserId", "amountMicros", status FROM payment_order
+        r#"SELECT id, "userId", "amountMicros", status FROM payment_order
            WHERE "providerOrderId" = $1 FOR UPDATE"#,
     )
     .bind(c.provider_order_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let (order_id, advertiser_id, order_amount, status) = order.ok_or(AppError::NotFound)?;
+    // The wallet is the one of the user who created the verified order.
+    let (order_id, user_id, order_amount, status) = order.ok_or(AppError::NotFound)?;
     if status == "paid" {
         tx.commit().await?;
         return Ok(false);
@@ -36,7 +37,7 @@ pub async fn credit_topup(db: &PgPool, c: TopupCredit<'_>) -> AppResult<bool> {
     if order_amount != c.amount_micros {
         return Err(AppError::Validation("Payment amount does not match the order".into()));
     }
-    let (wallet_id, account) = lock_wallet(&mut tx, &advertiser_id).await?;
+    let (wallet_id, account) = lock_wallet(&mut tx, &user_id).await?;
     let transfer_id = format!("topup:razorpay:{}", c.payment_id);
     let t = Transfer { id: &transfer_id, debit: RAZORPAY_CLEARING, credit: &account, amount: c.amount_micros, code: "topup", reference: Some(c.payment_id) };
     if !post(&mut tx, t).await? {
@@ -71,7 +72,7 @@ pub async fn credit_topup(db: &PgPool, c: TopupCredit<'_>) -> AppResult<bool> {
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    tracing::info!(advertiser_id = %advertiser_id, payment_id = %c.payment_id, amount_micros = c.amount_micros, "wallet top-up credited");
+    tracing::info!(user_id = %user_id, payment_id = %c.payment_id, amount_micros = c.amount_micros, "wallet top-up credited");
     Ok(true)
 }
 

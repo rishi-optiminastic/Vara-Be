@@ -15,9 +15,9 @@ pub struct User {
     #[serde(rename = "emailVerified")]
     pub email_verified: bool,
     pub image: Option<String>,
-    #[sqlx(rename = "activeAdvertiserId")]
-    #[serde(rename = "activeAdvertiserId")]
-    pub active_advertiser_id: Option<String>,
+    #[sqlx(rename = "defaultAdvertiserId")]
+    #[serde(rename = "defaultAdvertiserId")]
+    pub default_advertiser_id: Option<String>,
     #[sqlx(rename = "createdAt")]
     #[serde(rename = "createdAt")]
     pub created_at: NaiveDateTime,
@@ -37,6 +37,9 @@ pub struct Advertiser {
     #[sqlx(rename = "projectName")]
     #[serde(rename = "projectName")]
     pub project_name: String,
+    /// ACTIVE or ARCHIVED.
+    pub status: String,
+    pub timezone: Option<String>,
     #[sqlx(rename = "websiteUrl")]
     #[serde(rename = "websiteUrl")]
     pub website_url: Option<String>,
@@ -359,9 +362,15 @@ pub struct MetricDaily {
 #[derive(Debug, Clone, FromRow, Serialize)]
 pub struct Wallet {
     pub id: String,
+    /// The user who owns this wallet (shared by all their accounts).
+    #[sqlx(rename = "userId")]
+    #[serde(rename = "userId")]
+    pub user_id: String,
+    pub currency: String,
+    /// Pre-multi-account link; kept until the cleanup migration.
     #[sqlx(rename = "advertiserId")]
-    #[serde(rename = "advertiserId")]
-    pub advertiser_id: String,
+    #[serde(skip)]
+    pub advertiser_id: Option<String>,
     #[sqlx(rename = "balanceMicros")]
     #[serde(rename = "balanceMicros")]
     pub balance_micros: i64,
@@ -404,6 +413,10 @@ pub struct WalletTransaction {
     #[sqlx(rename = "occurredAt")]
     #[serde(rename = "occurredAt")]
     pub occurred_at: NaiveDateTime,
+    /// The advertising account a hold, spend or release belongs to.
+    #[sqlx(rename = "advertiserId")]
+    #[serde(rename = "advertiserId")]
+    pub advertiser_id: Option<String>,
 }
 
 // ========== SSP ==========

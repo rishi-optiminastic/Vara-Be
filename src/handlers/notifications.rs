@@ -49,15 +49,16 @@ pub fn ended_notification(id: &str, name: &str, at: NaiveDateTime) -> Value {
             "at": at.and_utc(), "href": format!("/dashboard/campaigns/{id}") })
 }
 
-async fn wallet_events(state: &AppState, advertiser: &str) -> AppResult<Vec<Value>> {
+/// Top-ups and refunds of the user's shared wallet.
+async fn wallet_events(state: &AppState, user_id: &str) -> AppResult<Vec<Value>> {
     let rows = sqlx::query(
         r#"SELECT t.id, t.type::text AS kind, t.status::text AS status, t."amountMicros", t."occurredAt"
            FROM wallet_transaction t JOIN wallet w ON w.id = t."walletId"
-           WHERE w."advertiserId" = $1 AND t.type IN ('DEPOSIT', 'REFUND')
+           WHERE w."userId" = $1 AND t.type IN ('DEPOSIT', 'REFUND')
              AND t."occurredAt" > NOW() - make_interval(days => $2)
            ORDER BY t."occurredAt" DESC LIMIT 20"#,
     )
-    .bind(advertiser)
+    .bind(user_id)
     .bind(DAYS)
     .fetch_all(&state.db)
     .await?;
@@ -96,7 +97,7 @@ async fn ended_campaigns(state: &AppState, advertiser: &str) -> AppResult<Vec<Va
 pub async fn list(State(state): State<AppState>, ctx: AdvertiserCtx) -> AppResult<Json<Value>> {
     let id = &ctx.advertiser.id;
     let (mut items, ended) =
-        tokio::try_join!(wallet_events(&state, id), ended_campaigns(&state, id))?;
+        tokio::try_join!(wallet_events(&state, &ctx.session.user.id), ended_campaigns(&state, id))?;
     items.extend(ended);
     // ISO timestamps sort correctly as strings.
     items.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str()));

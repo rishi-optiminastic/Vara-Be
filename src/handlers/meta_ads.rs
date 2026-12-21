@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::{
     ads_import::draft::CopyRequest,
-    auth::AdvertiserCtx,
+    auth::{AdvertiserCtx, SessionCtx},
     dto::campaign::validate_budget_inr,
     enums::Vertical,
     error::{AppError, AppResult},
@@ -93,17 +93,20 @@ fn back(result: &str) -> Redirect {
 /// `GET /api/integrations/meta-ads/callback`: Facebook (or Composio) sends the browser here.
 pub async fn callback(
     State(state): State<AppState>,
-    ctx: Result<AdvertiserCtx, AppError>,
+    session: Result<SessionCtx, AppError>,
     Query(q): Query<CallbackQuery>,
 ) -> AppResult<Redirect> {
-    let Ok(ctx) = ctx else { return Ok(Redirect::to(SETTINGS)) };
+    let Ok(session) = session else { return Ok(Redirect::to(SETTINGS)) };
     let Some(m) = state.meta_ads.as_deref() else { return Ok(back("error")) };
     let Some(st) = q.state.as_deref().filter(|s| s.len() <= 128) else { return Ok(back("expired")) };
     // Single use, 10 minutes, and only for the person and advertiser who started it.
     let Some(p) = store::take_state(&state.db, &crypto::sha256_b64(st)).await? else {
         return Ok(back("expired"));
     };
-    if p.advertiser != ctx.advertiser.id || p.user != ctx.session.user.id {
+    // The account saved when the connect started, not whichever account is
+    // active now (the user may have switched meanwhile). Still a member?
+    let member = crate::helpers::advertiser::still_member(&state, &session, &p.advertiser).await?;
+    if p.user != session.user.id || !member {
         return Ok(back("expired"));
     }
     if q.error.is_some() || q.status.as_deref().is_some_and(|s| s != "success") {
