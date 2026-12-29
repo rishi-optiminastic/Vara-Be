@@ -1,4 +1,5 @@
-//! Reads one Meta ad account: campaigns, ad sets, ads, 30-day metrics, the
+//! Reads one Meta ad account: campaigns, ad sets, ads, 30-day metrics, daily
+//! results per ad for the last 90 days and today, the
 //! images behind image hashes, and each Page's name and picture (the logo of
 //! a copied native ad). Only GET requests.
 
@@ -15,6 +16,8 @@ use super::{
 const HASHES_PER_CALL: usize = 50;
 const MAX_PAGES: usize = 25;
 const MAX_VIDEOS: usize = 50;
+/// Daily insight pages followed per period (500 rows each).
+const MAX_DAILY_PAGES: usize = 40;
 
 #[derive(Clone)]
 pub struct Image {
@@ -34,6 +37,8 @@ pub struct Fetched {
     pub pages: HashMap<String, (Option<String>, Option<String>)>,
     /// Video id -> {title, url, thumbUrl, seconds}: Meta's links, for showing only.
     pub videos: HashMap<String, Value>,
+    /// Results per ad per day.
+    pub daily: Vec<rows::Daily>,
 }
 
 async fn images(client: &MetaClient, token: &str, account: &str, ads: &[rows::Ad]) -> MResult<HashMap<String, Image>> {
@@ -120,6 +125,17 @@ async fn videos(client: &MetaClient, token: &str, ads: &[rows::Ad]) -> MResult<H
     Ok(out)
 }
 
+/// Meta's "last 90 days" stops at yesterday, so today is read on its own.
+async fn daily(client: &MetaClient, token: &str, act: &str) -> MResult<Vec<rows::Daily>> {
+    let path = format!("{act}/insights");
+    let mut out = Vec::new();
+    for preset in ["last_90d", "today"] {
+        let params = [("level", "ad"), ("time_increment", "1"), ("date_preset", preset), ("fields", rows::F_DAILY), ("limit", "500")];
+        out.extend(client.list_up_to(token, &path, &params, MAX_DAILY_PAGES).await?.iter().filter_map(rows::daily));
+    }
+    Ok(out)
+}
+
 pub async fn fetch(client: &MetaClient, token: &str, account: &str) -> MResult<Fetched> {
     let act = format!("act_{account}");
     let list = |edge: &'static str, fields: &'static str, limit: &'static str| {
@@ -136,5 +152,6 @@ pub async fn fetch(client: &MetaClient, token: &str, account: &str) -> MResult<F
     let images = images(client, token, account, &ads).await?;
     let pages = pages(client, token, &ads).await?;
     let videos = videos(client, token, &ads).await?;
-    Ok(Fetched { campaigns, metrics, ad_sets, ads, images, pages, videos })
+    let daily = daily(client, token, &act).await?;
+    Ok(Fetched { campaigns, metrics, ad_sets, ads, images, pages, videos, daily })
 }

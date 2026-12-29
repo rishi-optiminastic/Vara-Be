@@ -36,6 +36,21 @@ fn insights_add_conversion_actions_only() {
 }
 
 #[test]
+fn daily_rows_need_every_id_and_a_real_date() {
+    let row = json!({ "date_start": "2026-12-20", "date_stop": "2026-12-20", "campaign_id": "1", "adset_id": "2",
+        "ad_id": "3", "impressions": "50", "clicks": "2", "spend": "10.5", "actions": [{ "action_type": "lead", "value": "1" }] });
+    let d = daily(&row).unwrap();
+    assert_eq!((d.date.as_str(), d.campaign.as_str(), d.ad_set.as_str(), d.ad.as_str()), ("2026-12-20", "1", "2", "3"));
+    assert_eq!((d.m.impressions, d.m.clicks, d.m.cost_micros, d.m.conversions), (50, 2, 10_500_000, 1.0));
+    let mut no_ad = row.clone();
+    no_ad.as_object_mut().unwrap().remove("ad_id");
+    assert!(daily(&no_ad).is_none());
+    let mut bad_date = row;
+    bad_date["date_start"] = json!("2026-13-01");
+    assert!(daily(&bad_date).is_none());
+}
+
+#[test]
 fn targeting_locations_devices_and_unsupported() {
     let t = json!({
         "geo_locations": { "countries": ["IN"], "cities": [{ "key": "1", "name": "Pune", "region": "Maharashtra", "country": "IN" }] },

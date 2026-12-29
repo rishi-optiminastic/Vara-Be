@@ -13,6 +13,8 @@ bid_strategy,billing_event,optimization_goal,targeting,start_time,end_time";
 pub const F_ADS: &str = "id,name,adset_id,effective_status,creative{id,title,body,image_url,image_hash,thumbnail_url,\
 link_url,object_url,call_to_action_type,object_story_spec,asset_feed_spec,video_id}";
 pub const F_INSIGHTS: &str = "campaign_id,impressions,clicks,spend,actions";
+/// Daily results per ad (ad sets and campaigns are added up from these).
+pub const F_DAILY: &str = "campaign_id,adset_id,ad_id,impressions,clicks,spend,actions";
 
 /// Currencies Meta counts in whole units (no cents).
 const WHOLE_UNIT: [&str; 11] = ["CLP", "COP", "CRC", "HUF", "ISK", "IDR", "JPY", "KRW", "PYG", "TWD", "VND"];
@@ -140,7 +142,7 @@ pub struct Metrics {
 /// Results Meta reports that count as conversions here.
 const CONVERSION_ACTIONS: [&str; 4] = ["purchase", "lead", "complete_registration", "app_install"];
 
-pub fn metrics(v: &Value) -> Option<(String, Metrics)> {
+fn values(v: &Value) -> Metrics {
     let spend: f64 = s(v, "spend").and_then(|x| x.parse().ok()).unwrap_or(0.0);
     let conversions = v
         .get("actions")
@@ -152,15 +154,30 @@ pub fn metrics(v: &Value) -> Option<(String, Metrics)> {
                 .sum()
         })
         .unwrap_or(0.0);
-    Some((
-        s(v, "campaign_id")?,
-        Metrics {
-            impressions: num(v, "impressions").unwrap_or(0),
-            clicks: num(v, "clicks").unwrap_or(0),
-            cost_micros: (spend * 1_000_000.0).round() as i64,
-            conversions,
-        },
-    ))
+    Metrics {
+        impressions: num(v, "impressions").unwrap_or(0),
+        clicks: num(v, "clicks").unwrap_or(0),
+        cost_micros: (spend * 1_000_000.0).round() as i64,
+        conversions,
+    }
+}
+
+pub fn metrics(v: &Value) -> Option<(String, Metrics)> {
+    Some((s(v, "campaign_id")?, values(v)))
+}
+
+/// One ad's results on one day (the ad account's own calendar day).
+pub struct Daily {
+    pub date: String,
+    pub campaign: String,
+    pub ad_set: String,
+    pub ad: String,
+    pub m: Metrics,
+}
+
+pub fn daily(v: &Value) -> Option<Daily> {
+    let date = s(v, "date_start").filter(|d| d.len() == 10 && chrono::NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())?;
+    Some(Daily { date, campaign: s(v, "campaign_id")?, ad_set: s(v, "adset_id")?, ad: s(v, "ad_id")?, m: values(v) })
 }
 
 /// Locations of one ad set as [{"name","countryCode","negative"}]: whole

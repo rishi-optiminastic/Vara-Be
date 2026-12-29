@@ -184,9 +184,14 @@ impl MetaClient {
     /// Every row of a list edge, following the "after" cursor (never a URL
     /// from the response).
     pub async fn list(&self, token: &str, path: &str, params: &[(&str, &str)]) -> MResult<Vec<Value>> {
+        self.list_up_to(token, path, params, MAX_PAGES).await
+    }
+
+    /// Like `list`, following at most `max_pages` pages.
+    pub async fn list_up_to(&self, token: &str, path: &str, params: &[(&str, &str)], max_pages: usize) -> MResult<Vec<Value>> {
         let mut rows = Vec::new();
         let mut after: Option<String> = None;
-        for _ in 0..MAX_PAGES {
+        for _ in 0..max_pages {
             let mut p: Vec<(&str, &str)> = params.to_vec();
             if let Some(a) = &after {
                 p.push(("after", a));

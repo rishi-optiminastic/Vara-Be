@@ -50,7 +50,8 @@ pub async fn save(db: &PgPool, account: &str, (f, campaigns, currency): (&Fetche
     sqlx::query(r#"DELETE FROM meta_ads_ad_set WHERE "campaignId" = ANY($1)"#).bind(&ids).execute(&mut *tx).await?;
     let set_ids = insert_ad_sets(&mut tx, f, (&campaign_ids, currency)).await?;
     insert_ads(&mut tx, f, &set_ids).await?;
-    sqlx::query(r#"UPDATE meta_ads_account SET "lastSyncedAt" = NOW(), "lastSyncError" = NULL WHERE id = $1"#)
+    replace_daily(&mut tx, account, &f.daily).await?;
+    sqlx::query(r#"UPDATE meta_ads_account SET "lastSyncedAt" = NOW(), "lastSyncError" = NULL, "dailyStatsAt" = NOW() WHERE id = $1"#)
         .bind(account)
         .execute(&mut *tx)
         .await?;
@@ -139,5 +140,30 @@ async fn insert_ads(tx: &mut Tx<'_>, f: &Fetched, sets: &HashMap<String, String>
     .bind(Value::Array(rows))
     .execute(&mut **tx)
     .await?;
+    Ok(())
+}
+
+/// The account's daily results are replaced as a whole, like its campaigns.
+async fn replace_daily(tx: &mut Tx<'_>, account: &str, daily: &[rows::Daily]) -> AppResult<()> {
+    sqlx::query(r#"DELETE FROM meta_ads_daily_stat WHERE "accountId" = $1"#).bind(account).execute(&mut **tx).await?;
+    for chunk in daily.chunks(2000) {
+        let rows: Vec<Value> = chunk
+            .iter()
+            .map(|d| json!({ "date": d.date, "c": d.campaign, "s": d.ad_set, "a": d.ad, "i": d.m.impressions,
+                "k": d.m.clicks, "cost": d.m.cost_micros, "conv": d.m.conversions }))
+            .collect();
+        sqlx::query(
+            r#"INSERT INTO meta_ads_daily_stat ("accountId", date, "campaignMetaId", "adSetMetaId", "adMetaId",
+                                                impressions, clicks, "costMicros", conversions)
+               SELECT $1, r.date::date, r.c, r.s, r.a, r.i, r.k, r.cost, r.conv
+               FROM jsonb_to_recordset($2) AS r(date text, c text, s text, a text, i bigint, k bigint, cost bigint,
+                                                conv double precision)
+               ON CONFLICT ("accountId", "adMetaId", date) DO NOTHING"#,
+        )
+        .bind(account)
+        .bind(Value::Array(rows))
+        .execute(&mut **tx)
+        .await?;
+    }
     Ok(())
 }
