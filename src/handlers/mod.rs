@@ -5,6 +5,8 @@ pub mod advertisers;
 pub mod assets;
 pub mod asset_assignment;
 pub mod asset_library;
+pub mod assistant;
+pub mod assistant_reply;
 pub mod audiences;
 pub mod auth_session;
 pub mod campaign_creatives;

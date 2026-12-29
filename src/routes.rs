@@ -146,6 +146,12 @@ pub fn build() -> Router<AppState> {
         .route("/api/search", get(handlers::search::search))
         .route("/api/notifications", get(handlers::notifications::list))
         .route(
+            "/api/assistant/chats",
+            get(handlers::assistant::list_chats).post(handlers::assistant::create_chat),
+        )
+        .route("/api/assistant/chats/:id", get(handlers::assistant::get_chat))
+        .route("/api/assistant/chats/:id/messages", post(handlers::assistant::add_message))
+        .route(
             "/api/billing/profile",
             get(handlers::billing::get_profile).put(handlers::billing::put_profile),
         )

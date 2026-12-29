@@ -19,4 +19,6 @@ pub struct AppState {
     pub google_ads: Option<Arc<crate::google_ads::GoogleAds>>,
     /// Meta Ads import; None when its settings are missing.
     pub meta_ads: Option<Arc<crate::meta_ads::MetaAds>>,
+    /// Ads assistant model (OpenRouter); None when OPENROUTER_API_KEY is missing.
+    pub assistant: Option<Arc<crate::assistant::openrouter::OpenRouter>>,
 }

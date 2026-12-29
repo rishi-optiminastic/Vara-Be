@@ -1,6 +1,6 @@
 //! Background refresh: every 30 minutes, re-imports accounts the advertiser
-//! chose to import whose copy is older than 12 hours (up to 20 per run, so
-//! the Explorer limit of 2,880 operations a day is never approached).
+//! chose to import whose copy is older than 6 hours (up to 20 per run). About 11 searches per import, 4 imports a day,
+//! so roughly 65 accounts stay under the Explorer limit of 2,880 operations a day.
 //! GOOGLE_ADS_SYNC=off disables it (e.g. for local tests).
 
 use std::{sync::Arc, time::Duration};
@@ -29,7 +29,7 @@ async fn run_once(db: &PgPool, g: &GoogleAds) -> crate::error::AppResult<()> {
         r#"SELECT a.id, c."advertiserId" FROM google_ads_account a
            JOIN google_ads_connection c ON c.id = a."connectionId"
            WHERE a."importEnabled" AND c.status = 'ACTIVE'
-             AND (a."lastSyncedAt" IS NULL OR a."lastSyncedAt" < NOW() - INTERVAL '12 hours')
+             AND (a."lastSyncedAt" IS NULL OR a."lastSyncedAt" < NOW() - INTERVAL '6 hours')
            ORDER BY a."lastSyncedAt" NULLS FIRST LIMIT 20"#,
     )
     .fetch_all(db)

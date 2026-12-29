@@ -3,6 +3,7 @@ pub mod ad_group;
 pub mod asset;
 pub mod asset_assignment;
 pub mod asset_library;
+pub mod assistant;
 pub mod audience;
 pub mod campaign;
 pub mod campaign_creative;

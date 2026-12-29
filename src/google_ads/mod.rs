@@ -9,6 +9,8 @@ pub mod copy_map;
 pub mod crypto;
 pub mod job;
 pub mod rows;
+pub mod stats;
+pub mod stats_save;
 pub mod store;
 pub mod sync;
 

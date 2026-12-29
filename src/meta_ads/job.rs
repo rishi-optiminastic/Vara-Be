@@ -1,5 +1,5 @@
 //! Background refresh: every 30 minutes, re-imports accounts the advertiser
-//! chose to import whose copy is older than 12 hours (up to 20 per run).
+//! chose to import whose copy is older than 6 hours (up to 20 per run).
 //! META_ADS_SYNC=off disables it (e.g. for local tests).
 
 use std::{sync::Arc, time::Duration};
@@ -36,7 +36,7 @@ async fn run_once(db: &PgPool, m: &MetaAds) -> crate::error::AppResult<()> {
         r#"SELECT a.id, c."advertiserId" FROM meta_ads_account a
            JOIN meta_ads_connection c ON c.id = a."connectionId"
            WHERE a."importEnabled" AND c.status = 'ACTIVE'
-             AND (a."lastSyncedAt" IS NULL OR a."lastSyncedAt" < NOW() - INTERVAL '12 hours')
+             AND (a."lastSyncedAt" IS NULL OR a."lastSyncedAt" < NOW() - INTERVAL '6 hours')
            ORDER BY a."lastSyncedAt" NULLS FIRST LIMIT 20"#,
     )
     .fetch_all(db)

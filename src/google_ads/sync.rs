@@ -1,5 +1,6 @@
 //! Imports one Google Ads account: campaigns with 30-day metrics, ad groups,
-//! ads, image assets, locations and devices. Six or seven read-only searches per import. The stored copy is
+//! ads, image assets, locations and devices, plus the results in stats.rs.
+//! Ten or eleven read-only searches per import. The stored copy is
 //! replaced in one transaction, so a failed import leaves the last good copy.
 
 use std::collections::HashMap;
@@ -9,7 +10,7 @@ use sqlx::{PgPool, Row};
 
 use super::{
     client::{GResult, GoogleError},
-    rows, store, GoogleAds,
+    rows, stats_save, store, GoogleAds,
 };
 use crate::{error::AppResult, helpers::cuid};
 
@@ -64,6 +65,7 @@ struct Fetched {
     /// Per campaign: locations as {name, countryCode, negative}, and devices switched off.
     locations: HashMap<String, Vec<Value>>,
     devices_off: HashMap<String, Vec<String>>,
+    stats: stats_save::Stats,
 }
 
 type Targeting = (HashMap<String, Vec<Value>>, HashMap<String, Vec<String>>);
@@ -123,7 +125,8 @@ async fn fetch(g: &GoogleAds, t: &Target) -> GResult<Fetched> {
     let ads = q(rows::Q_ADS).await?.iter().filter_map(rows::ad).collect();
     let assets = q(rows::Q_ASSETS).await?.iter().filter_map(rows::asset).collect();
     let (locations, devices_off) = targeting(g, &access, t).await?;
-    Ok(Fetched { campaigns, metrics, ad_groups, ads, assets, locations, devices_off })
+    let stats = stats_save::fetch(&g.client, &stats_save::Scope { access: &access, customer: &t.customer, login }).await?;
+    Ok(Fetched { campaigns, metrics, ad_groups, ads, assets, locations, devices_off, stats })
 }
 
 fn campaign_rows(f: &Fetched) -> Value {
@@ -185,6 +188,7 @@ async fn save(db: &PgPool, account: &str, f: &Fetched) -> AppResult<()> {
     insert_ads(&mut tx, f, &group_ids).await?;
     sqlx::query(r#"DELETE FROM google_ads_asset WHERE "accountId" = $1"#).bind(account).execute(&mut *tx).await?;
     insert_assets(&mut tx, account, f).await?;
+    stats_save::replace(&mut tx, account, &f.stats).await?;
     sqlx::query(r#"UPDATE google_ads_account SET "lastSyncedAt" = NOW(), "lastSyncError" = NULL WHERE id = $1"#)
         .bind(account)
         .execute(&mut *tx)

@@ -6,6 +6,7 @@ mod entities;
 mod enums;
 mod error;
 mod ads_import;
+mod assistant;
 mod google_ads;
 mod handlers;
 mod helpers;
@@ -75,10 +76,15 @@ async fn main() {
             .into(),
         google_ads: google_ads::GoogleAds::from_env(),
         meta_ads: meta_ads::MetaAds::from_env(),
+        assistant: assistant::openrouter::OpenRouter::from_env(),
     };
     match state.razorpay.as_deref() {
         Some(r) => tracing::info!(webhook_secret = r.has_webhook_secret(), "razorpay top-ups enabled"),
         None => tracing::warn!("RAZORPAY_KEY_ID/RAZORPAY_KEY_SECRET not set; wallet top-ups disabled"),
+    }
+    match state.assistant.as_deref() {
+        Some(a) => tracing::info!(model = %a.model, "ads assistant enabled"),
+        None => tracing::warn!("OPENROUTER_API_KEY not set; ads assistant replies disabled"),
     }
     jobs::spawn(state.clone());
     match state.google_ads.clone() {

@@ -62,11 +62,11 @@ fn at<'a>(v: &'a Value, path: &str) -> Option<&'a Value> {
     path.split('.').try_fold(v, |cur, key| cur.get(key))
 }
 
-fn text(v: &Value, path: &str) -> Option<String> {
+pub(super) fn text(v: &Value, path: &str) -> Option<String> {
     at(v, path).and_then(Value::as_str).map(|s| s.chars().take(500).collect())
 }
 
-fn int(v: &Value, path: &str) -> Option<i64> {
+pub(super) fn int(v: &Value, path: &str) -> Option<i64> {
     match at(v, path)? {
         Value::Number(n) => n.as_i64(),
         Value::String(s) => s.parse().ok(),
@@ -74,7 +74,7 @@ fn int(v: &Value, path: &str) -> Option<i64> {
     }
 }
 
-fn float(v: &Value, path: &str) -> f64 {
+pub(super) fn float(v: &Value, path: &str) -> f64 {
     match at(v, path) {
         Some(Value::Number(n)) => n.as_f64().unwrap_or(0.0),
         Some(Value::String(s)) => s.parse().unwrap_or(0.0),
@@ -86,7 +86,7 @@ fn boolean(v: &Value, path: &str) -> bool {
     at(v, path).and_then(Value::as_bool).unwrap_or(false)
 }
 
-fn id(v: &Value, path: &str) -> Option<String> {
+pub(super) fn id(v: &Value, path: &str) -> Option<String> {
     int(v, path).map(|n| n.to_string())
 }
 
@@ -98,7 +98,7 @@ fn ad_texts(v: &Value, path: &str) -> Vec<String> {
 }
 
 /// "2026-01-31 00:00:00" or "2026-01-31" -> "2026-01-31".
-fn date(v: &Value, path: &str) -> Option<String> {
+pub(super) fn date(v: &Value, path: &str) -> Option<String> {
     text(v, path).map(|s| s.chars().take(10).collect())
 }
 
